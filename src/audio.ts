@@ -77,6 +77,9 @@ export class AudioEngine {
   private bassHistory: number[] = []; // rolling window for adaptive threshold
   private bpmBeatTimes: number[] = [];
   private bpmEstimate = 0;
+  private bpmRaw = 0;
+  private bpmAnchor = 0;
+  private bpmAnchorSince = 0;
 
   ensureContext() {
     if (!this.ctx) {
@@ -189,6 +192,9 @@ export class AudioEngine {
     this.bassHistory = [];
     this.bpmBeatTimes = [];
     this.bpmEstimate = 0;
+    this.bpmRaw = 0;
+    this.bpmAnchor = 0;
+    this.bpmAnchorSince = 0;
   }
 
   sample(now: number): AudioFrame | null {
@@ -237,20 +243,24 @@ export class AudioEngine {
       beat = true;
       this.refractoryUntil = now + REFRACTORY_MS;
       this.bpmBeatTimes.push(now);
-      if (this.bpmBeatTimes.length > 9) this.bpmBeatTimes.shift();
-      if (this.bpmBeatTimes.length >= 3) {
-        const intervals: number[] = [];
-        for (let i = 1; i < this.bpmBeatTimes.length; i++) intervals.push(this.bpmBeatTimes[i] - this.bpmBeatTimes[i - 1]);
-        intervals.sort((a, b) => a - b);
-        const median = intervals[Math.floor(intervals.length / 2)];
-        if (median > 0) {
-          let bpm = 60000 / median;
+      if (this.bpmBeatTimes.length > 13) this.bpmBeatTimes.shift();
+      if (this.bpmBeatTimes.length >= 5) {
+        // Fold every interval into 60..200 BPM before the median, so half-time kicks agree with full-time ones.
+        const beats: number[] = [];
+        for (let i = 1; i < this.bpmBeatTimes.length; i++) {
+          let bpm = 60000 / (this.bpmBeatTimes[i] - this.bpmBeatTimes[i - 1]);
           while (bpm < 60) bpm *= 2;
           while (bpm > 200) bpm /= 2;
-          this.bpmEstimate = this.bpmEstimate ? this.bpmEstimate * 0.7 + bpm * 0.3 : bpm;
+          beats.push(bpm);
         }
+        beats.sort((x, y) => x - y);
+        const est = beats[Math.floor(beats.length / 2)];
+        if (Math.abs(est - this.bpmAnchor) > 2) { this.bpmAnchor = est; this.bpmAnchorSince = now; }
+        this.bpmRaw = est;
       }
     }
+    // Report a tempo only once it has held within 2 BPM for 3 s; a new candidate replaces it only after the same 3 s.
+    if (this.bpmRaw && now - this.bpmAnchorSince >= 3000) this.bpmEstimate = this.bpmRaw; // else keep the last confirmed value
 
     // --- Spectral centroid ---
     let weighted = 0, total = 0;

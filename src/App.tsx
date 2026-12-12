@@ -497,7 +497,8 @@ function App() {
           </button>
           <button className="btn wide" onClick={saveFrame} disabled={!active}><ImageIcon size={18} />Save frame</button>
           <button className="btn wide" onClick={copyShareLink}><LinkSimple size={18} />Copy link to this look</button>
-          {!active && <p className="hint">Play a track to record a loop or save a frame.</p>}
+          {/* Hidden, not removed, while playing: removing it shrank the deck 44 px and reflowed the stage. */}
+          <p className="hint" style={active ? { visibility: 'hidden' } : undefined} aria-hidden={active}>Play a track to record a loop or save a frame.</p>
           <div className="keys" aria-label="Keyboard">
             <h3>Keys</h3>
             <span className="key"><kbd>1 to 7</kbd>Switch mode</span>

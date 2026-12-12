@@ -8,18 +8,18 @@ const errs = [];
 const shot = async (p, name) => { await p.waitForTimeout(150); await p.screenshot({ path: `${out}/${name}.png` }); console.log('shot', name); };
 const scenes = {
   fresh: async (p, tag) => { await shot(p, `fresh-${tag}`); },
-  bars: async (p, tag) => { await p.getByRole('button', { name: /Artemis Two Step/ }).first().click(); await p.waitForTimeout(3500); await shot(p, `bars-${tag}`); },
-  radial: async (p, tag) => { await p.getByRole('button', { name: /Cortina Night Slalom/ }).click(); await p.keyboard.press('4'); await p.getByRole('button', { name: 'Synthwave', exact: true }).click(); await p.waitForTimeout(3500); await shot(p, `radial-${tag}`); },
-  spectrogram: async (p, tag) => { await p.getByRole('button', { name: /Mexico City Kickoff/ }).click(); await p.keyboard.press('3'); await p.getByRole('button', { name: 'Fire', exact: true }).click(); await p.waitForTimeout(9000); await shot(p, `spectrogram-${tag}`); },
-  constellation: async (p, tag) => { await p.getByRole('button', { name: /Extra Time in Toronto/ }).click(); await p.keyboard.press('6'); await p.getByRole('button', { name: 'Ocean', exact: true }).click(); await p.getByRole('radio', { name: '9:16' }).click(); await p.waitForTimeout(3500); await shot(p, `constellation-${tag}`); },
+  bars: async (p, tag) => { await p.getByRole('button', { name: /Artemis Two Step/ }).first().click(); await p.waitForTimeout(13000); await shot(p, `bars-${tag}`); },
+  radial: async (p, tag) => { await p.getByRole('button', { name: /Cortina Night Slalom/ }).click(); await p.keyboard.press('4'); await p.getByRole('button', { name: 'Synthwave', exact: true }).click(); await p.waitForTimeout(13000); await shot(p, `radial-${tag}`); },
+  spectrogram: async (p, tag) => { await p.getByRole('button', { name: /Mexico City Kickoff/ }).click(); await p.keyboard.press('3'); await p.getByRole('button', { name: 'Fire', exact: true }).click(); await p.waitForTimeout(13000); await shot(p, `spectrogram-${tag}`); },
+  constellation: async (p, tag) => { await p.getByRole('button', { name: /Extra Time in Toronto/ }).click(); await p.keyboard.press('6'); await p.getByRole('button', { name: 'Ocean', exact: true }).click(); await p.getByRole('radio', { name: '9:16' }).click(); await p.waitForTimeout(13000); await shot(p, `constellation-${tag}`); },
 };
 const phoneScenes = {
   fresh: scenes.fresh,
-  playing: async (p, tag) => { await p.getByRole('button', { name: /Comet Tail, Slowly/ }).click(); await p.waitForTimeout(3000); await shot(p, `tracks-${tag}`); },
-  look: async (p, tag) => { await p.getByRole('button', { name: 'Play Artemis Two Step' }).click(); await p.getByRole('tab', { name: 'Look' }).click(); await p.getByRole('button', { name: /^Lissajous/ }).click(); await p.getByRole('button', { name: 'Neon', exact: true }).click(); await p.waitForTimeout(3000); await shot(p, `look-${tag}`); },
-  tune: async (p, tag) => { await p.getByRole('button', { name: /Cortina Night Slalom/ }).click(); await p.getByRole('tab', { name: 'Tune' }).click(); await p.waitForTimeout(2500); await shot(p, `tune-${tag}`); },
-  export: async (p, tag) => { await p.getByRole('button', { name: /Extra Time in Toronto/ }).click(); await p.getByRole('tab', { name: 'Export' }).click(); await p.getByRole('radio', { name: '4:5' }).click(); await p.waitForTimeout(2500); await shot(p, `export-${tag}`); },
-  mic: async (p, tag) => { await p.getByRole('button', { name: 'Microphone' }).click(); await p.waitForTimeout(2500); await shot(p, `mic-${tag}`); },
+  playing: async (p, tag) => { await p.getByRole('button', { name: /Comet Tail, Slowly/ }).click(); await p.waitForTimeout(13000); await shot(p, `tracks-${tag}`); },
+  look: async (p, tag) => { await p.getByRole('button', { name: 'Play Artemis Two Step' }).click(); await p.getByRole('tab', { name: 'Look' }).click(); await p.getByRole('button', { name: /^Lissajous/ }).click(); await p.getByRole('button', { name: 'Neon', exact: true }).click(); await p.waitForTimeout(13000); await shot(p, `look-${tag}`); },
+  tune: async (p, tag) => { await p.getByRole('button', { name: /Cortina Night Slalom/ }).click(); await p.getByRole('tab', { name: 'Tune' }).click(); await p.waitForTimeout(13000); await shot(p, `tune-${tag}`); },
+  export: async (p, tag) => { await p.getByRole('button', { name: /Extra Time in Toronto/ }).click(); await p.getByRole('tab', { name: 'Export' }).click(); await p.getByRole('radio', { name: '4:5' }).click(); await p.waitForTimeout(13000); await shot(p, `export-${tag}`); },
+  mic: async (p, tag) => { await p.getByRole('button', { name: 'Microphone' }).click(); await p.waitForTimeout(13000); await shot(p, `mic-${tag}`); },
 };
 for (const [w, h, set] of [[1440, 900, scenes], [1920, 1080, scenes], [390, 844, phoneScenes]]) {
   for (const scheme of ['dark', 'light']) {

@@ -45,7 +45,7 @@ export const SHOWCASE: ShowcaseTrack[] = [
   {
     id: 'comet', title: 'Comet Tail, Slowly', artist: 'Paper Satellites', genre: 'Lo-fi', bpm: 84, bars: 8,
     root: 41, minor: false, chords: [0, 5, 3, 4],
-    kick: 'x.......x.......', snare: '....x.......x...', hat: 'x.x.x.xxx.x.x.x.', bass: '...x......x.....', lead: '..x...x.....x...',
+    kick: 'x...x...x...x...', snare: '....x.......x...', hat: 'x.x.x.xxx.x.x.x.', bass: 'x.......x.......', lead: '..x...x.....x...',
     leadNotes: [2, 4, 1, 0], bassWave: 'triangle', leadWave: 'triangle',
     cover: ['#3b2f2a', '#d8b48a', '#8fb7a8'],
   },
@@ -61,6 +61,7 @@ export const SHOWCASE: ShowcaseTrack[] = [
 const MAJOR = [0, 2, 4, 5, 7, 9, 11];
 const MINOR = [0, 2, 3, 5, 7, 8, 10];
 const hz = (m: number) => 440 * Math.pow(2, (m - 69) / 12);
+SHOWCASE.sort((a, b) => a.title.localeCompare(b.title, 'en')); // R2: alphabetical; Artemis stays first, the start button plays it
 export const degree = (t: ShowcaseTrack, d: number) => {
   const s = t.minor ? MINOR : MAJOR;
   return t.root + 12 * Math.floor(d / 7) + s[((d % 7) + 7) % 7];

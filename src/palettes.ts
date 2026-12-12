@@ -21,6 +21,7 @@ export const PALETTES: Palette[] = [
   { id: 'chromatic',  name: 'Chromatic',  bg: [8, 8, 16],   primary: [255, 60, 60], secondary: [60, 60, 255], accent: [255, 255, 255], chromatic: true },
 ];
 
+PALETTES.sort((a, b) => a.name.localeCompare(b.name, 'en')); // R2: any list a person picks from is alphabetical
 export const PALETTE_BY_ID = Object.fromEntries(PALETTES.map(p => [p.id, p])) as Record<string, Palette>;
 
 export function lerpRGB(a: RGB, b: RGB, t: number): RGB {

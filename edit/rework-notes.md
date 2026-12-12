@@ -37,6 +37,12 @@ Three directions in design/d1 (README there). Eve picked A, Deck (2026-12-12 23:
 
 ## Walk follow-ups
 - [x] Radial redrawn: mirrored log-spectrum spokes around a waveform ring, no seam; empty-space probe flagged the old thin ring at 1440 and 1920, now ok.
+- [x] Eve walk round 1 bounce 1, tempo: median of folded beat intervals, shown only after it has held within 2 BPM for 3 s, and the last confirmed value is kept. Comet now kicks four to the bar and reads 84. Smoke samples all 5 tracks once a second for 12 s, fails on any shown value more than 2 BPM off, and needs the last 3 samples settled. Control: the new check fails on the old build (comet 81 to 71, artemis climbing from 86, extra-time dipping to 165).
+- [x] Eve walk round 1 bounce 2, R2: Tracks and Palette lists sorted A to Z. Mode keeps its 1 to 7 key order, which the keys line names.
+- [x] Eve walk round 1 bounce 3: the spectrogram stretches what it has across the full width while the history fills, so there is no black left side.
+- [x] Eve walk round 1 bounce 4: constellation redrawn with 220 stars on a golden-angle field, each listening to its own log-spaced frequency, sized by the stage, and joined by lines when both ends are loud. Bright at 1920.
+- [x] Found while checking the reshoot: the deck dropped 44 px a moment into playback because the "Play a track to record" hint was removed, and the 1440 dark spectrogram shot showed a stray hover on Chromatic. The hint now keeps its space and is hidden while playing. Smoke asserts the deck does not move. Control: reverting the fix fails it (472 then 516).
+- [x] Shot waits raised to 13 s so every shot shows the settled tempo.
 
 ## Name
 name: Hertz So Good (was Visual Flux: Visual is a generic label and flux needs explaining). Hurts so good with Hz in it: the spectrum is the mechanism. Eve's pick 2026-12-12 over Bassquiat, which breaks aloud (bass says base). Slug, URL and repo unchanged.

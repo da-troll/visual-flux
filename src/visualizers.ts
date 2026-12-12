@@ -182,7 +182,10 @@ export function drawSpectrogram(rc: RenderContext) {
     }
     sp.ctx.fillRect(colX, y, dx, 1);
   }
-  ctx.drawImage(sp.canvas, 0, 0);
+  // Until the history spans the stage, stretch what there is across the full width (R11: no black left side while it fills).
+  sp.x = Math.min(w, sp.x + dx);
+  if (sp.x < w) ctx.drawImage(sp.canvas, w - sp.x, 0, sp.x, h, 0, 0, w, h);
+  else ctx.drawImage(sp.canvas, 0, 0);
 }
 
 export function drawRadial(rc: RenderContext) {
@@ -274,54 +277,63 @@ export function drawLissajous(rc: RenderContext) {
 }
 
 export function drawConstellation(rc: RenderContext) {
-  const { ctx, w, h, palette, frame, scratch, beatFlash } = rc;
+  const { ctx, w, h, palette, frame, scratch, bandScale } = rc;
+  const bins = frame.freq;
+  const nyquist = frame.sampleRate / 2;
+  const binHz = nyquist / bins.length;
+  const F_LO = 30, F_HI = Math.min(16000, nyquist);
   if (!scratch.constellation) {
     const stars: { angle: number; r: number; bin: number }[] = [];
-    const N = 256;
+    const N = 220;
     for (let i = 0; i < N; i++) {
-      // Pseudo-random fixed layout
-      const a = (i * 137.508) % 360;
-      const angle = (a / 360) * TWO_PI;
-      const r = 0.18 + ((i * 33) % 100) / 100 * 0.58;
-      stars.push({ angle, r, bin: Math.floor((i / N) * (frame.freq.length / 2)) });
+      // Fixed golden-angle layout; each star listens to a log-spaced frequency so the whole field moves.
+      const angle = ((i * 137.508) % 360) / 360 * TWO_PI;
+      const r = 0.12 + ((i * 33) % 100) / 100 * 0.84;
+      const hz = F_LO * Math.pow(F_HI / F_LO, ((i * 61) % N) / N);
+      stars.push({ angle, r, bin: Math.max(1, Math.min(bins.length - 1, Math.round(hz / binHz))) });
     }
     scratch.constellation = { stars, bursts: [] };
   }
   const c = scratch.constellation;
-  const cx = w / 2, cy = h / 2;
-  for (const s of c.stars) {
-    const amp = frame.freq[s.bin] / 255;
-    const x = cx + Math.cos(s.angle) * s.r * w * 0.5;
-    const y = cy + Math.sin(s.angle) * s.r * h * 0.5;
-    const size = 1.2 + amp * 5;
-    const alpha = 0.35 + amp * 0.65;
-    ctx.fillStyle = palette.chromatic
-      ? `hsla(${hueFromHz((s.bin / frame.freq.length) * frame.sampleRate / 2)}, 95%, 70%, ${alpha})`
-      : rgb(palette.primary, alpha);
+  const cx = w / 2, cy = h / 2, m = Math.min(w, h);
+  const pts = c.stars.map((s) => {
+    const hz = s.bin * binHz;
+    const amp = Math.min(1, (bins[s.bin] / 255) * bandMultiplier(hz, bandScale) + Math.max(0, Math.log2(hz / 400)) * 0.05);
+    return { x: cx + Math.cos(s.angle) * s.r * w * 0.48, y: cy + Math.sin(s.angle) * s.r * h * 0.48, amp, hz, t: Math.log(hz / F_LO) / Math.log(F_HI / F_LO) };
+  });
+  const col = (p: typeof pts[number], a: number) => palette.chromatic
+    ? `hsla(${hueFromHz(p.hz)}, 95%, 65%, ${a})`
+    : rgb(lerpRGB(palette.primary, palette.secondary, p.t), a);
+  // Constellation lines: each loud star links to its next neighbour in the layout when that one is loud too.
+  ctx.lineWidth = Math.max(1, m * 0.0015);
+  for (let i = 0; i < pts.length; i++) {
+    const a = pts[i], b = pts[(i + 13) % pts.length];
+    const k = Math.min(a.amp, b.amp);
+    if (k < 0.35) continue;
+    ctx.strokeStyle = col(a, (k - 0.35) * 0.9);
+    ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+  }
+  for (const p of pts) {
+    ctx.fillStyle = col(p, 0.45 + p.amp * 0.55);
     ctx.beginPath();
-    ctx.arc(x, y, size, 0, TWO_PI);
+    ctx.arc(p.x, p.y, m * (0.003 + p.amp * 0.011), 0, TWO_PI);
     ctx.fill();
   }
-  // On beat, spawn bursts
+  // On beat, a ring of short streaks leaves the centre.
   if (frame.beat) {
     for (let i = 0; i < 24; i++) {
-      const a = (i / 24) * TWO_PI;
-      c.bursts.push({ x: cx, y: cy, vx: Math.cos(a) * (3 + Math.random() * 5), vy: Math.sin(a) * (3 + Math.random() * 5), life: 1 });
+      const a = (i / 24) * TWO_PI, v = m * (0.006 + Math.random() * 0.008);
+      c.bursts.push({ x: cx, y: cy, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 1 });
     }
   }
-  // Draw + update bursts
+  ctx.lineWidth = Math.max(1.4, m * 0.002);
   for (let i = c.bursts.length - 1; i >= 0; i--) {
     const b = c.bursts[i];
     b.x += b.vx; b.y += b.vy; b.life -= 0.025;
     if (b.life <= 0) { c.bursts.splice(i, 1); continue; }
     ctx.strokeStyle = rgb(palette.secondary, b.life);
-    ctx.lineWidth = 1.4;
-    ctx.beginPath();
-    ctx.moveTo(b.x - b.vx, b.y - b.vy);
-    ctx.lineTo(b.x, b.y);
-    ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(b.x - b.vx * 2, b.y - b.vy * 2); ctx.lineTo(b.x, b.y); ctx.stroke();
   }
-  void beatFlash;
 }
 
 export function drawParticles(rc: RenderContext) {

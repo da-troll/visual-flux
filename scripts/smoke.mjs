@@ -17,11 +17,27 @@ ok(await p.getByText('Pick a track and watch it move').isVisible(), 'fresh stage
 ok(await p.getByRole('button', { name: /Record 5 s loop/ }).isDisabled(), 'Record waits for sound');
 ok(await p.getByText('Play a track to record a loop or save a frame.').isVisible(), 'and says why');
 
+// Tempo, every built-in track: sampled once a second for 12 s. Nothing shown may be off by more than 2 BPM
+// (no climbing numbers while it settles), and the last 3 samples must all be the settled value.
+const deckY = async () => (await p.locator('.deck').boundingBox())?.y;
+const deckIdle = await deckY();
 await p.getByRole('button', { name: 'Play Artemis Two Step' }).click();
-// the estimate settles over a few bars; give it up to 15 s to land within 5 BPM of 124
-await p.waitForFunction(() => Math.abs(parseInt(document.querySelector('.bpm')?.textContent ?? '0', 10) - 124) <= 5, null, { timeout: 15000 }).catch(() => {});
-const bpm = parseInt(await p.textContent('.bpm'), 10);
-ok(Math.abs(bpm - 124) <= 5, `tempo found for the 124 BPM track: ${bpm}`);
+// The card clears once the track has been synthesised, so wait for it (an instant isVisible() read raced it).
+ok(await p.getByText('Pick a track and watch it move').waitFor({ state: 'hidden', timeout: 5000 }).then(() => true, () => false), 'the start button plays and clears the invite');
+await p.waitForTimeout(2000);
+const deckPlaying = await deckY();
+ok(deckIdle === deckPlaying, `the deck stays put when playback starts (${deckIdle} then ${deckPlaying})`);
+const TEMPO = [['comet', 84], ['cortina', 100], ['artemis', 124], ['kickoff', 132], ['extra-time', 172]];
+for (const [id, want] of TEMPO) {
+  await p.click(`[data-track=${id}]`);
+  const seen = [];
+  for (let s = 0; s < 12; s++) { await p.waitForTimeout(1000); seen.push(parseInt(await p.textContent('.bpm'), 10) || 0); }
+  const wrong = seen.filter(v => v && Math.abs(v - want) > 2);
+  const settled = seen.slice(-3).every(v => Math.abs(v - want) <= 2);
+  ok(!wrong.length && settled, `tempo ${id} (${want}): ${seen.map(v => v || '-').join(' ')}`);
+}
+await p.click('[data-track=artemis]');
+await p.waitForTimeout(1500);
 ok((await p.textContent('.top-now')).includes('Halfway Orbit, House'), 'header names track and artist');
 
 // the stage is painting: canvas not one flat colour
