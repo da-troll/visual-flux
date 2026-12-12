@@ -32,8 +32,8 @@ for (const [k, name] of [['2', 'Wave'], ['7', 'Particles'], ['1', 'Bars']]) {
   await p.keyboard.press(k);
   ok(await p.getByRole('button', { name: new RegExp('^' + name) }).getAttribute('aria-pressed') === 'true', `key ${k} selects ${name}`);
 }
-await p.getByRole('button', { name: 'Ocean' }).click();
-ok(await p.getByRole('button', { name: 'Ocean' }).getAttribute('aria-pressed') === 'true', 'palette is picked by its name');
+await p.getByRole('button', { name: 'Ocean', exact: true }).click();
+ok(await p.getByRole('button', { name: 'Ocean', exact: true }).getAttribute('aria-pressed') === 'true', 'palette is picked by its name');
 
 // fader: keyboard moves it, Reset bands appears and restores
 await p.getByRole('slider', { name: /Treble/ }).focus();
@@ -62,7 +62,7 @@ await p.getByRole('button', { name: 'Copy link to this look' }).click();
 const link = await p.evaluate(() => navigator.clipboard.readText());
 const p2 = await ctx.newPage();
 await p2.goto(link);
-ok(await p2.getByRole('button', { name: 'Ocean' }).getAttribute('aria-pressed') === 'true' && await p2.getByRole('radio', { name: '1:1' }).getAttribute('aria-checked') === 'true', 'shared link restores palette and format');
+ok(await p2.getByRole('button', { name: 'Ocean', exact: true }).getAttribute('aria-pressed') === 'true' && await p2.getByRole('radio', { name: '1:1' }).getAttribute('aria-checked') === 'true', 'shared link restores palette and format');
 // an old link with the retired palette id still opens
 await p2.goto(url + '#v=' + Buffer.from(JSON.stringify({ mode: 'radial', palette: 'trollspace', aspect: '16:9', response: 0.8, sub: 1, bass: 1, mid: 1, treble: 1 })).toString('base64').replace(/=+$/, ''));
 await p2.reload();

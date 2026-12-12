@@ -349,6 +349,27 @@ export const MODE_LIST: { id: ModeId; label: string }[] = [
   { id: 'particles', label: 'Particles' },
 ];
 
+// A quiet made-up signal for the empty stage, so the chosen mode is visible before any sound plays.
+const idleFrame: AudioFrame = {
+  freq: new Uint8Array(1024), time: new Uint8Array(2048), timeFloat: new Float32Array(2048),
+  sampleRate: 44100, fftSize: 2048, beat: false, bpm: 0, centroidHz: 900,
+  bands: { sub: 0.3, bass: 0.4, mid: 0.3, treble: 0.2 }, rms: 0.1, flux: 0,
+};
+export function idleSignal(now: number): AudioFrame {
+  const t = now / 1000;
+  const f = idleFrame.freq, tf = idleFrame.timeFloat, tb = idleFrame.time;
+  for (let i = 1; i < f.length; i++) {
+    const oct = Math.log2((i * 21.5) / 30);
+    f[i] = Math.max(0, 150 - oct * 11 + 40 * Math.sin(oct * 1.7 - t * 1.3) + 20 * Math.sin(oct * 4.1 + t * 0.7));
+  }
+  for (let i = 0; i < tf.length; i++) {
+    const x = i / 44100;
+    tf[i] = 0.22 * Math.sin(2 * Math.PI * 110 * x + t) + 0.1 * Math.sin(2 * Math.PI * 330 * x + t * 1.6) + 0.05 * Math.sin(2 * Math.PI * 990 * x);
+    tb[i] = 128 + tf[i] * 127;
+  }
+  return idleFrame;
+}
+
 export function renderMode(mode: ModeId, rc: RenderContext) {
   if (mode !== 'spectrogram') clearStage(rc);
   // spectrogram clears its own pixels by scrolling

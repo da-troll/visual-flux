@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowsIn, ArrowsOut, FolderOpen, Image as ImageIcon, LinkSimple, Microphone, MicrophoneSlash, Pause, Play, Record, Stop, Waveform } from '@phosphor-icons/react';
 import { AudioEngine, type AudioFrame, type BeatPath } from './audio';
-import { MODE_LIST, type ModeId, renderMode, type ScratchState, type RenderContext } from './visualizers';
+import { MODE_LIST, type ModeId, renderMode, idleSignal, type ScratchState, type RenderContext } from './visualizers';
 import { PALETTES, PALETTE_BY_ID, lerpPalette, rgb, type Palette } from './palettes';
 import { encodeHash, decodeHash } from './permalink';
 import { SHOWCASE, showcaseFile, coverUrl, type ShowcaseTrack } from './showcase';
@@ -131,12 +131,7 @@ function App() {
       const ctx = canvas.getContext('2d');
       if (!ctx) return;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      const frame: AudioFrame | null = engine.sample(now);
-      if (!frame) {
-        ctx.fillStyle = rgb(paletteCurrentRef.current.bg, 1);
-        ctx.fillRect(0, 0, w, h);
-        return;
-      }
+      const frame: AudioFrame = (engine.inputType !== 'idle' && engine.sample(now)) || idleSignal(now);
       if (frame.beat) lastBeatRef.current = now;
       const beatFlash = reducedMotion.current ? 0 : Math.max(0, 1 - (now - lastBeatRef.current) / 80);
       setBpm((b) => (Math.round(frame.bpm) !== Math.round(b) ? frame.bpm : b));
@@ -376,7 +371,7 @@ function App() {
           const on = meta?.id === t.id;
           return (
             <li key={t.id}>
-              <button className={`track ${on ? 'on' : ''}`} onClick={() => playShowcase(t)} aria-pressed={on}>
+              <button className={`track ${on ? 'on' : ''}`} data-track={t.id} onClick={() => playShowcase(t)} aria-pressed={on}>
                 <img src={coverUrl(t)} alt="" />
                 <span className="track-text"><b>{t.title}</b><span>{t.artist}, {t.genre}</span></span>
                 <span className="track-end">
@@ -410,7 +405,7 @@ function App() {
   );
 
   return (
-    <div className={`app ${isFullscreen ? 'fullscreen' : ''} ${idle && isFullscreen ? 'idle' : ''}`}>
+    <div className={`app tab-${tab} ${isFullscreen ? 'fullscreen' : ''} ${idle && isFullscreen ? 'idle' : ''}`}>
       <header className="top">
         <h1 className="wm">Visual Flux</h1>
         <div className="top-now">{nowPlaying}</div>
@@ -423,20 +418,22 @@ function App() {
       </header>
 
       <div className={`stage ${dragOver ? 'drag' : ''}`} ref={stageRef} onClick={() => inputType === 'file' && togglePlay()}>
-        <canvas ref={canvasRef} style={{ width: stageDims.w, height: stageDims.h }} />
+        <canvas ref={canvasRef} className={active ? '' : 'resting'} style={{ width: stageDims.w, height: stageDims.h }} />
         {guideShown && active && (
-          <div className="guide" style={{ left: guide.x, top: guide.y, width: guide.w, height: guide.h }} aria-hidden>
+          <div className={`guide ${recording !== null ? 'recording' : ''}`} style={{ left: guide.x, top: guide.y, width: guide.w, height: guide.h }} aria-hidden>
             <span>{aspect} {recording !== null ? `recording, ${Math.ceil(LOOP_SECONDS * (1 - recording))} s left` : 'export'}</span>
           </div>
         )}
         {recording !== null && <div className="rec-bar" aria-hidden><i style={{ transform: `scaleX(${recording})` }} /></div>}
         {!active && (
-          <div className="start">
+          <div className="start" onClick={(e) => e.stopPropagation()}>
+            <div className="start-card">
             <p className="start-title">Pick a track and watch it move</p>
-            <button className="btn pri" onClick={(e) => { e.stopPropagation(); playShowcase(SHOWCASE[0]); }}>
+            <button className="btn pri" data-act="start" onClick={(e) => { e.stopPropagation(); playShowcase(SHOWCASE[0]); }}>
               <Play size={18} weight="fill" />Play {SHOWCASE[0].title}
             </button>
             <p className="start-sub">or drop an audio file anywhere on the page</p>
+            </div>
           </div>
         )}
         {dragOver && <div className="drop">Drop to play this file</div>}
@@ -451,7 +448,7 @@ function App() {
       </div>
       <div className="tabs" role="tablist">
         {(['tracks', 'look', 'tune', 'export'] as Tab[]).map((t) => (
-          <button key={t} role="tab" aria-selected={tab === t} className={tab === t ? 'on' : ''} onClick={() => setTab(t)}>{t[0].toUpperCase() + t.slice(1)}</button>
+          <button key={t} data-tab={t} role="tab" aria-selected={tab === t} className={tab === t ? 'on' : ''} onClick={() => setTab(t)}>{t[0].toUpperCase() + t.slice(1)}</button>
         ))}
       </div>
 
@@ -461,7 +458,7 @@ function App() {
           <h2>Mode</h2>
           <div className="modes">
             {MODE_LIST.map((m, i) => (
-              <button key={m.id} className={mode === m.id ? 'on' : ''} aria-pressed={mode === m.id} onClick={() => setMode(m.id)}>
+              <button key={m.id} data-mode={m.id} className={mode === m.id ? 'on' : ''} aria-pressed={mode === m.id} onClick={() => setMode(m.id)}>
                 {m.label}<span className="num">{i + 1}</span>
               </button>
             ))}
@@ -472,7 +469,7 @@ function App() {
           <ul className="pals">
             {PALETTES.map((p) => (
               <li key={p.id}>
-                <button className={paletteId === p.id ? 'on' : ''} aria-pressed={paletteId === p.id} onClick={() => setPaletteId(p.id)}>
+                <button data-palette={p.id} className={paletteId === p.id ? 'on' : ''} aria-pressed={paletteId === p.id} onClick={() => setPaletteId(p.id)}>
                   <span className="sw" aria-hidden><i style={{ background: rgb(p.primary) }} /><i style={{ background: rgb(p.chromatic ? [60, 200, 90] : p.secondary) }} />{p.chromatic && <i style={{ background: rgb([60, 60, 255]) }} />}</span>
                   {p.name}
                 </button>
@@ -492,7 +489,7 @@ function App() {
           <h2>Export</h2>
           <div className="seg" role="radiogroup" aria-label="Format">
             {ASPECTS.map((a) => (
-              <button key={a} role="radio" aria-checked={aspect === a} className={aspect === a ? 'on' : ''} onClick={() => setAspect(a)}>{a}</button>
+              <button key={a} data-aspect={a} role="radio" aria-checked={aspect === a} className={aspect === a ? 'on' : ''} onClick={() => setAspect(a)}>{a}</button>
             ))}
           </div>
           <button className="btn pri wide" onClick={recordLoop} disabled={!active || recording !== null}>
@@ -500,7 +497,13 @@ function App() {
           </button>
           <button className="btn wide" onClick={saveFrame} disabled={!active}><ImageIcon size={18} />Save frame</button>
           <button className="btn wide" onClick={copyShareLink}><LinkSimple size={18} />Copy link to this look</button>
-          <p className="hint">{active ? 'Space plays and pauses, 1 to 7 switch mode, F is full screen.' : 'Play a track to record a loop or save a frame.'}</p>
+          {!active && <p className="hint">Play a track to record a loop or save a frame.</p>}
+          <div className="keys" aria-label="Keyboard">
+            <h3>Keys</h3>
+            <span className="key"><kbd>1 to 7</kbd>Switch mode</span>
+            <span className="key"><kbd>Space</kbd>Play and pause</span>
+            <span className="key"><kbd>F</kbd>Full screen</span>
+          </div>
         </section>
       </main>
 

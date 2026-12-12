@@ -1,0 +1,98 @@
+{
+  "version": 2,
+  "hand_authored": true,
+  "estimated_duration_s": 58,
+  "notes": "Rework 2026-12-12: direction A. Built-in tracks only, no file or mic. Start, radial, palette blend, three tracks, spectrogram, constellation, the 9:16 crop guide, particles. Ends on two expendable hovers.",
+  "scenes": [
+    {
+      "name": "land",
+      "action": "wait_for",
+      "selector": "[data-act=start]",
+      "timeout_ms": 20000,
+      "ms_after": 4500,
+      "say": "Visual Flux turns music into moving pictures, right in the browser. Pick a track, bring your own, or open the mic."
+    },
+    {
+      "name": "start",
+      "action": "click",
+      "selector": "[data-act=start]",
+      "ms_after": 6000,
+      "say": "Five tracks are built in, made on the spot. This is house at a hundred and twenty four, and the tempo comes from the kick."
+    },
+    {
+      "name": "radial",
+      "action": "click",
+      "selector": "[data-mode=radial]",
+      "ms_after": 4000,
+      "say": "Seven modes. Radial wraps the waveform into a ring."
+    },
+    {
+      "name": "synthwave",
+      "action": "click",
+      "selector": "[data-palette=synthwave]",
+      "ms_after": 4000,
+      "say": "Eight palettes, and they blend as you switch."
+    },
+    {
+      "name": "cortina",
+      "action": "click",
+      "selector": "[data-track=cortina]",
+      "ms_after": 5000,
+      "say": "Now a synthwave track at a hundred beats per minute."
+    },
+    {
+      "name": "spectrogram",
+      "action": "click",
+      "selector": "[data-mode=spectrogram]",
+      "ms_after": 5000,
+      "say": "The spectrogram paints the song over time, lows at the bottom."
+    },
+    {
+      "name": "fire",
+      "action": "click",
+      "selector": "[data-palette=fire]",
+      "ms_after": 4000,
+      "say": "In Fire it glows like embers."
+    },
+    {
+      "name": "extra-time",
+      "action": "click",
+      "selector": "[data-track=extra-time]",
+      "ms_after": 4500,
+      "say": "Drum and bass at a hundred and seventy two."
+    },
+    {
+      "name": "constellation",
+      "action": "click",
+      "selector": "[data-mode=constellation]",
+      "ms_after": 4500,
+      "say": "Constellation lights a star for every frequency."
+    },
+    {
+      "name": "format",
+      "action": "click",
+      "selector": "[data-aspect='9:16']",
+      "ms_after": 5000,
+      "say": "Pick a format, and the stage shows the crop for a Spotify Canvas or a Reel."
+    },
+    {
+      "name": "particles",
+      "action": "click",
+      "selector": "[data-mode=particles]",
+      "ms_after": 5000,
+      "say": "Then record a five second loop with the sound, or save a single frame."
+    },
+    {
+      "name": "hover-a",
+      "action": "hover",
+      "selector": "[data-track=kickoff]",
+      "ms_after": 1500
+    },
+    {
+      "name": "hover-b",
+      "action": "hover",
+      "selector": "[data-palette=ocean]",
+      "ms_after": 1500
+    }
+  ]
+}
