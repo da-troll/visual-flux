@@ -1,0 +1,18 @@
+<!doctype html><html><body style="margin:0;background:#000"><canvas id="c"></canvas>
+<script type="module">
+import { AudioEngine } from '/src/audio.ts';
+import { renderMode } from '/src/visualizers.ts';
+import { PALETTE_BY_ID } from '/src/palettes.ts';
+import { SHOWCASE, showcaseFile } from '/src/showcase.ts';
+const q = new URLSearchParams(location.search);
+const w = +q.get('w'), h = +q.get('h'), mode = q.get('mode'), pal = PALETTE_BY_ID[q.get('palette')];
+const c = document.getElementById('c'); c.width = w * 2; c.height = h * 2; c.style.width = w + 'px'; c.style.height = h + 'px';
+const ctx = c.getContext('2d'); ctx.setTransform(2, 0, 0, 2, 0, 0);
+const engine = new AudioEngine();
+const t = SHOWCASE.find((x) => x.id === q.get('track'));
+await engine.loadFile(await showcaseFile(t));
+const scratch = {}; let last = 0;
+const loop = (now) => { const f = engine.sample(now); if (f) { if (f.beat) last = now; renderMode(mode, { ctx, w, h, palette: pal, frame: f, now, beatFlash: Math.max(0, 1 - (now - last) / 80), bandScale: { sub: 1, bass: 1, mid: 1, treble: 1 }, scratch }); } requestAnimationFrame(loop); };
+requestAnimationFrame(loop);
+window.ready = true;
+</script></body></html>
