@@ -1,5 +1,5 @@
 import type { AudioFrame } from './audio';
-import { hueFromHz, rgb, type Palette } from './palettes';
+import { hueFromHz, lerpRGB, rgb, type Palette } from './palettes';
 
 export type ModeId = 'bars' | 'wave' | 'spectrogram' | 'radial' | 'lissajous' | 'constellation' | 'particles';
 
@@ -186,35 +186,59 @@ export function drawSpectrogram(rc: RenderContext) {
 }
 
 export function drawRadial(rc: RenderContext) {
-  const { ctx, w, h, palette, frame, scratch } = rc;
+  const { ctx, w, h, palette, frame, scratch, bandScale } = rc;
   const time = frame.timeFloat;
+  const bins = frame.freq;
   if (!scratch.radial) scratch.radial = { rotation: 0 };
   scratch.radial.rotation += 0.0015 + frame.rms * 0.01;
+  const m = Math.min(w, h);
+  const baseR = m * 0.24;
+  // Spokes may run past the short side so a loud bin reaches toward the stage's far edges.
+  const spokeMax = Math.hypot(w, h) * 0.5 - baseR;
   ctx.save();
   ctx.translate(w / 2, h / 2);
   ctx.rotate(scratch.radial.rotation);
-  const baseR = Math.min(w, h) * 0.22;
-  const reach = Math.min(w, h) * 0.32;
-  ctx.lineWidth = 2;
-  ctx.strokeStyle = rgb(palette.primary, 1);
+  // Spectrum spokes, mirrored left and right so the ring has no seam.
+  const half = 90;
+  const binHz = frame.sampleRate / 2 / bins.length;
+  const F_LO = 30, F_HI = Math.min(16000, frame.sampleRate / 2), ratio = F_HI / F_LO;
+  ctx.lineCap = 'round';
+  ctx.lineWidth = Math.max(2, m * 0.006);
+  for (let i = 0; i < half; i++) {
+    const hz0 = F_LO * Math.pow(ratio, i / half), hz1 = F_LO * Math.pow(ratio, (i + 1) / half);
+    const b0 = Math.max(1, Math.floor(hz0 / binHz)), b1 = Math.max(b0 + 1, Math.min(bins.length, Math.ceil(hz1 / binHz)));
+    let max = 0;
+    for (let b = b0; b < b1; b++) if (bins[b] > max) max = bins[b];
+    const hzMid = Math.sqrt(hz0 * hz1);
+    const amp = Math.min(1, (max / 255) * bandMultiplier(hzMid, bandScale) + Math.max(0, Math.log2(hzMid / 400)) * 0.045);
+    const len = m * 0.03 + Math.pow(amp, 2.2) * spokeMax * 0.75;
+    ctx.strokeStyle = rgb(lerpRGB(palette.primary, palette.secondary, i / half), 0.35 + amp * 0.65);
+    for (const sign of [1, -1]) {
+      const a = sign * (i + 0.5) / half * Math.PI - Math.PI / 2;
+      const c = Math.cos(a), sn = Math.sin(a);
+      ctx.beginPath();
+      ctx.moveTo(c * (baseR + 6), sn * (baseR + 6));
+      ctx.lineTo(c * (baseR + 6 + len), sn * (baseR + 6 + len));
+      ctx.stroke();
+    }
+  }
+  // Waveform ring inside, mirrored the same way.
+  let peak = 0.05;
+  for (let i = 0; i < time.length; i++) peak = Math.max(peak, Math.abs(time[i]));
+  const gain = Math.min(8, 0.6 / peak);
+  ctx.lineWidth = Math.max(2, m * 0.004);
+  ctx.strokeStyle = rgb(palette.accent, 0.9);
   ctx.beginPath();
-  const N = Math.min(720, time.length);
-  for (let i = 0; i < N; i++) {
-    const t = i / N;
-    const angle = t * TWO_PI;
-    const amp = time[Math.floor(t * time.length)];
-    const r = baseR + amp * reach;
-    const x = Math.cos(angle) * r;
-    const y = Math.sin(angle) * r;
-    if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+  const N = 360;
+  for (let k = 0; k <= N; k++) {
+    const t = k / N;
+    const u = t <= 0.5 ? t * 2 : (1 - t) * 2;
+    const amp = time[Math.floor(u * (time.length - 1))] * gain;
+    const r = baseR * (0.82 + amp * 0.16);
+    const a = t * TWO_PI - Math.PI / 2;
+    if (k === 0) ctx.moveTo(Math.cos(a) * r, Math.sin(a) * r); else ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r);
   }
   ctx.closePath();
-  ctx.stroke();
-  // Inner ring
-  ctx.lineWidth = 1;
-  ctx.strokeStyle = rgb(palette.accent, 0.4);
-  ctx.beginPath();
-  ctx.arc(0, 0, baseR, 0, TWO_PI);
   ctx.stroke();
   ctx.restore();
 }

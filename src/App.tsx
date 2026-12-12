@@ -293,7 +293,7 @@ function App() {
     off.getContext('2d')!.drawImage(canvas, guide.x * scale, guide.y * scale, guide.w * scale, guide.h * scale, 0, 0, ow, oh);
     off.toBlob((blob) => {
       if (!blob) return;
-      download(blob, `visual-flux-${stamp()}.png`);
+      download(blob, `hertz-so-good-${stamp()}.png`);
       say(`Frame saved, ${ow} by ${oh} PNG.`);
     }, 'image/png');
   }, [aspect, guide.x, guide.y, guide.w, guide.h, stageDims.w, say]);
@@ -332,7 +332,7 @@ function App() {
     };
     rec.onstop = () => {
       cancelAnimationFrame(raf);
-      download(new Blob(chunks, { type: 'video/webm' }), `visual-flux-loop-${aspect.replace(':', 'x')}-${stamp()}.webm`);
+      download(new Blob(chunks, { type: 'video/webm' }), `hertz-so-good-loop-${aspect.replace(':', 'x')}-${stamp()}.webm`);
       setRecording(null);
       say(`Loop saved, ${LOOP_SECONDS} s WebM at ${ow} by ${oh}.`);
     };
@@ -407,7 +407,7 @@ function App() {
   return (
     <div className={`app tab-${tab} ${isFullscreen ? 'fullscreen' : ''} ${idle && isFullscreen ? 'idle' : ''}`}>
       <header className="top">
-        <h1 className="wm">Visual Flux</h1>
+        <h1 className="wm">Hertz So Good</h1>
         <div className="top-now">{nowPlaying}</div>
         <div className="bpm" aria-live="polite">
           {active ? (bpmShown ? <><span className="num">{Math.round(bpm)}</span>BPM</> : <span className="finding">Finding the tempo</span>) : null}

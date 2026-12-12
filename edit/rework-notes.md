@@ -11,7 +11,7 @@ Before-state. Walk of the live build (`out/` as Caddy serves it, built 2026-06-1
 | D3 | Beat flash fills the whole canvas with the primary colour at 30 percent: on a steady kick the stage strobes amber (the 1440 bands shot and the 390 shots are a solid amber frame) | motion / a11y (flashing) | x beat lifts the background by 6 percent at most, 0 under reduced motion |
 | D4 | Native range inputs for Response, mic Sensitivity and the four band sliders; `title` tooltips on palette chips, PNG, Loop, Copy link, Fullscreen | R1 | x own Fader (pointer, arrows, Home/End, aria slider); no title tooltips |
 | D5 | No sound on a first visit: the stage says "Drag an audio file anywhere", so on a phone or a machine with no audio file the app does nothing. The last demo take was filmed without audio for this reason (DEMO_SKIPPED in October, "nocap" take) | states / showcase | x five built-in tracks synthesised in the browser; a start view with Play; an idle signal draws the chosen mode before any sound |
-| D6 | Palette chips are unlabelled conic-gradient pies; you cannot tell Synthwave from Neon without hovering, and on touch you cannot at all. A palette is named "Trollspace" and the tab title ends "· trollspace" (household brand in a public demo) | UX / audience | x palettes listed by name with a two-tone swatch and a tone ring; Trollspace renamed Amber (old links still open); tab title is Visual Flux |
+| D6 | Palette chips are unlabelled conic-gradient pies; you cannot tell Synthwave from Neon without hovering, and on touch you cannot at all. A palette is named "Trollspace" and the tab title ends "· trollspace" (household brand in a public demo) | UX / audience | x palettes listed by name with a two-tone swatch and a tone ring; Trollspace renamed Amber (old links still open); tab title is the product name |
 | D7 | Controls are one undifferentiated wall: 7 modes, 8 chips, 4 aspects, Fullscreen, Load, Pause, Mic, Response, PNG, Loop, Copy link, Bands, all the same weight in two rows; no primary action; the empty-state hint points at a button ("click Load") 600 px away | R7 | x labelled deck: Tracks, Mode, Palette, Tune, Export; Record loop is the one primary |
 | D8 | 390: 15 buttons in five wrapped rows take 223 px; the 16:9 canvas is 200 px tall with ~300 px of blank page above and below it; the track card and BPM badge cover a third of the canvas | layout / R11 | x phone: full-width stage, now-playing row with play, tabs Tracks / Look / Tune / Export; nothing covers the picture |
 | D9 | 1440 and 1920 at 9:16, 1:1, 4:5: the frame is centred with two blank side columns of 40 percent of the screen each; nothing uses them | R11 | x the live stage fills the screen at every format; the format is a crop guide (desktop always, phone on the Export tab or while recording); Save frame and Record use it |
@@ -35,5 +35,8 @@ Three directions in design/d1 (README there). Eve picked A, Deck (2026-12-12 23:
 - [x] phone crop guide only on the Export tab or while recording
 - [x] muted ochre accent in dark too (#d6982c), not the stock amber
 
+## Walk follow-ups
+- [x] Radial redrawn: mirrored log-spectrum spokes around a waveform ring, no seam; empty-space probe flagged the old thin ring at 1440 and 1920, now ok.
+
 ## Name
-(pending)
+name: Hertz So Good (was Visual Flux: Visual is a generic label and flux needs explaining). Hurts so good with Hz in it: the spectrum is the mechanism. Eve's pick 2026-12-12 over Bassquiat, which breaks aloud (bass says base). Slug, URL and repo unchanged.

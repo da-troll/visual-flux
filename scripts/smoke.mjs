@@ -55,7 +55,7 @@ await p.getByRole('radio', { name: '1:1' }).click();
 const t0 = Date.now();
 const [dl2] = await Promise.all([p.waitForEvent('download', { timeout: 15000 }), p.getByRole('button', { name: /Record 5 s loop/ }).click()]);
 const webm = readFileSync(await dl2.path());
-ok(dl2.suggestedFilename().startsWith('visual-flux-loop-1x1-') && webm.length > 20000, `loop saved: ${dl2.suggestedFilename()} ${webm.length} bytes after ${Date.now() - t0} ms`);
+ok(dl2.suggestedFilename().startsWith('hertz-so-good-loop-1x1-') && webm.length > 20000, `loop saved: ${dl2.suggestedFilename()} ${webm.length} bytes after ${Date.now() - t0} ms`);
 
 // Copy link restores the look on a fresh load
 await p.getByRole('button', { name: 'Copy link to this look' }).click();

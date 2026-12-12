@@ -10,7 +10,7 @@
       "selector": "[data-act=start]",
       "timeout_ms": 20000,
       "ms_after": 4500,
-      "say": "Visual Flux turns music into moving pictures, right in the browser. Pick a track, bring your own, or open the mic."
+      "say": "Hertz So Good turns music into moving pictures, right in the browser. Pick a track, bring your own, or open the mic."
     },
     {
       "name": "start",
