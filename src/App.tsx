@@ -1,21 +1,24 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { ArrowsIn, ArrowsOut, FolderOpen, Image as ImageIcon, LinkSimple, Microphone, MicrophoneSlash, Pause, Play, Record, Stop, Waveform } from '@phosphor-icons/react';
 import { AudioEngine, type AudioFrame, type BeatPath } from './audio';
 import { MODE_LIST, type ModeId, renderMode, type ScratchState, type RenderContext } from './visualizers';
 import { PALETTES, PALETTE_BY_ID, lerpPalette, rgb, type Palette } from './palettes';
 import { encodeHash, decodeHash } from './permalink';
+import { SHOWCASE, showcaseFile, coverUrl, type ShowcaseTrack } from './showcase';
+import { Fader } from './Fader';
 
-type Aspect = '16:9' | '1:1' | '9:16' | '4:5';
-const ASPECTS: Aspect[] = ['16:9', '1:1', '9:16', '4:5'];
-const ASPECT_RATIO: Record<Aspect, number> = { '16:9': 16 / 9, '1:1': 1, '9:16': 9 / 16, '4:5': 4 / 5 };
+type Aspect = '16:9' | '1:1' | '4:5' | '9:16';
+const ASPECTS: Aspect[] = ['16:9', '1:1', '4:5', '9:16'];
+const ASPECT_RATIO: Record<Aspect, number> = { '16:9': 16 / 9, '1:1': 1, '4:5': 4 / 5, '9:16': 9 / 16 };
+// Export size per format: the long side is 1920 px.
+const EXPORT_SIZE: Record<Aspect, [number, number]> = { '16:9': [1920, 1080], '1:1': [1080, 1080], '4:5': [1080, 1350], '9:16': [1080, 1920] };
+const LOOP_SECONDS = 5;
+const OLD_PALETTE_IDS: Record<string, string> = { trollspace: 'amber' };
+type Tab = 'tracks' | 'look' | 'tune' | 'export';
 
-interface TrackMeta {
-  title?: string;
-  artist?: string;
-  album?: string;
-  cover?: string;
-}
-
+interface TrackMeta { id: string; title: string; artist: string; cover?: string }
 const DEFAULT_BAND_SCALE = { sub: 1, bass: 1, mid: 1, treble: 1 };
+const responseWord = (r: number) => (r < 0.6 ? 'Fast' : r < 0.85 ? 'Balanced' : 'Smooth');
 
 function App() {
   const engineRef = useRef<AudioEngine | null>(null);
@@ -23,91 +26,80 @@ function App() {
   const engine = engineRef.current;
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const frameRef = useRef<HTMLDivElement | null>(null);
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const scratchRef = useRef<ScratchState>({});
-  const rafRef = useRef<number | null>(null);
   const lastBeatRef = useRef<number>(0);
   const paletteCurrentRef = useRef<Palette>(PALETTES[0]);
   const paletteTargetRef = useRef<Palette>(PALETTES[0]);
   const paletteLerpRef = useRef<number>(1);
   const idleTimerRef = useRef<number | null>(null);
+  const statusTimerRef = useRef<number | null>(null);
+  const reducedMotion = useRef(window.matchMedia('(prefers-reduced-motion: reduce)').matches);
 
   const [mode, setMode] = useState<ModeId>('bars');
-  const [paletteId, setPaletteId] = useState<string>('trollspace');
-  const [aspect, setAspect] = useState<Aspect>('16:9');
-  const [response, setResponse] = useState(0.8); // display-analyser smoothing — also feeds bass-onset beat detection
+  const [paletteId, setPaletteId] = useState<string>('amber');
+  const [aspect, setAspect] = useState<Aspect>('9:16');
+  const [response, setResponse] = useState(0.8);
   const [bandScale, setBandScale] = useState({ ...DEFAULT_BAND_SCALE });
-  const [bandsOpen, setBandsOpen] = useState(false);
   const [meta, setMeta] = useState<TrackMeta | null>(null);
   const [playing, setPlaying] = useState(false);
+  const [loading, setLoading] = useState<string | null>(null);
   const [inputType, setInputType] = useState<'idle' | 'file' | 'mic'>('idle');
   const [micSens, setMicSens] = useState(0.6);
   const [bpm, setBpm] = useState(0);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [idle, setIdle] = useState(false);
   const [dragOver, setDragOver] = useState(false);
-  const [toast, setToast] = useState<string | null>(null);
-  const [recordingProgress, setRecordingProgress] = useState<number | null>(null);
-  const [frameDims, setFrameDims] = useState<{ w: number; h: number }>({ w: 800, h: 450 });
+  const [status, setStatus] = useState<{ text: string; error?: boolean } | null>(null);
+  const [recording, setRecording] = useState<number | null>(null);
+  const [stageDims, setStageDims] = useState({ w: 800, h: 450 });
+  const [tab, setTab] = useState<Tab>('tracks');
 
-  // Restore from URL hash on mount
+  const say = useCallback((text: string, error = false) => {
+    setStatus({ text, error });
+    if (statusTimerRef.current) window.clearTimeout(statusTimerRef.current);
+    statusTimerRef.current = window.setTimeout(() => setStatus(null), 4000);
+  }, []);
+
+  // Restore a shared look from the URL hash
   useEffect(() => {
     const s = decodeHash(window.location.hash);
-    if (s) {
-      if (s.mode) setMode(s.mode);
-      if (s.palette && PALETTE_BY_ID[s.palette]) setPaletteId(s.palette);
-      if (s.aspect && ASPECTS.includes(s.aspect as Aspect)) setAspect(s.aspect as Aspect);
-      if (typeof s.response === 'number') setResponse(s.response);
-      if (s.sub != null) setBandScale({ sub: s.sub, bass: s.bass, mid: s.mid, treble: s.treble });
-      paletteCurrentRef.current = PALETTE_BY_ID[s.palette] || PALETTES[0];
-      paletteTargetRef.current = paletteCurrentRef.current;
+    if (!s) return;
+    const pal = OLD_PALETTE_IDS[s.palette] ?? s.palette;
+    if (s.mode && MODE_LIST.some((m) => m.id === s.mode)) setMode(s.mode);
+    if (PALETTE_BY_ID[pal]) {
+      setPaletteId(pal);
+      paletteCurrentRef.current = paletteTargetRef.current = PALETTE_BY_ID[pal];
     }
+    if (ASPECTS.includes(s.aspect as Aspect)) setAspect(s.aspect as Aspect);
+    if (typeof s.response === 'number') setResponse(s.response);
+    if (s.sub != null) setBandScale({ sub: s.sub, bass: s.bass, mid: s.mid, treble: s.treble });
   }, []);
 
   useEffect(() => { engine.setSmoothing(response); }, [response, engine]);
   useEffect(() => { engine.setMicSensitivity(micSens); }, [micSens, engine]);
 
-  // v1.9 A/B toggle for beat-detection latency. URL: ?beatpath=raw | smoothed.
-  // Default 'smoothed' (no regression vs v1.8). 'raw' reads onset detection
-  // off a dedicated smoothing=0 analyser — ~50-80ms tighter sync. Daniel A/Bs
-  // by ear. NOTE: 'raw' can OVERSHOOT to slightly early on low-latency wired
-  // setups (outputLatency already pulls flash early); expected, audible test.
+  // ?beatpath=raw|smoothed: A/B for beat-detection latency (v1.9), kept from the original build.
   useEffect(() => {
-    const qs = new URLSearchParams(window.location.search);
-    const bp = qs.get('beatpath');
-    if (bp === 'raw' || bp === 'smoothed') {
-      engine.setBeatPath(bp as BeatPath);
-    }
+    const bp = new URLSearchParams(window.location.search).get('beatpath');
+    if (bp === 'raw' || bp === 'smoothed') engine.setBeatPath(bp as BeatPath);
   }, [engine]);
 
-  // Resize handling for canvas aspect ratio
+  // The live stage fills its box; the export format is a crop guide on top of it.
   useEffect(() => {
+    const el = stageRef.current;
+    if (!el) return;
     const fit = () => {
-      const stage = frameRef.current?.parentElement;
-      if (!stage) return;
-      const pad = 32;
-      const availW = stage.clientWidth - pad;
-      const availH = stage.clientHeight - pad;
-      const target = ASPECT_RATIO[aspect];
-      let w = availW;
-      let h = w / target;
-      if (h > availH) { h = availH; w = h * target; }
-      w = Math.max(120, Math.floor(w));
-      h = Math.max(120, Math.floor(h));
-      setFrameDims({ w, h });
-      scratchRef.current = {}; // reset scratch so spectrogram regenerates at new size
+      setStageDims({ w: Math.max(120, Math.floor(el.clientWidth)), h: Math.max(120, Math.floor(el.clientHeight)) });
+      scratchRef.current = {};
     };
     fit();
     const ro = new ResizeObserver(fit);
-    if (frameRef.current?.parentElement) ro.observe(frameRef.current.parentElement);
-    window.addEventListener('resize', fit);
-    return () => { ro.disconnect(); window.removeEventListener('resize', fit); };
-  }, [aspect]);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
 
-  // URL hash is only written on explicit "Copy link" — not on every settings change.
-  // Initial hash is still parsed on mount (above) so shared links restore state.
-
-  // Palette transition
   useEffect(() => {
     paletteTargetRef.current = PALETTE_BY_ID[paletteId];
     paletteLerpRef.current = 0;
@@ -115,130 +107,102 @@ function App() {
 
   // Render loop
   useEffect(() => {
+    let raf = 0;
     let last = performance.now();
     const loop = (now: number) => {
-      rafRef.current = requestAnimationFrame(loop);
+      raf = requestAnimationFrame(loop);
       const dt = now - last;
       last = now;
-
-      // Palette lerp at ~500ms
       if (paletteLerpRef.current < 1) {
         paletteLerpRef.current = Math.min(1, paletteLerpRef.current + dt / 500);
-        const cur = paletteCurrentRef.current;
-        const tgt = paletteTargetRef.current;
-        paletteCurrentRef.current = lerpPalette(cur, tgt, paletteLerpRef.current === 1 ? 1 : 0.2);
-        if (paletteLerpRef.current >= 1) paletteCurrentRef.current = tgt;
+        paletteCurrentRef.current = paletteLerpRef.current >= 1
+          ? paletteTargetRef.current
+          : lerpPalette(paletteCurrentRef.current, paletteTargetRef.current, 0.2);
       }
-
       const canvas = canvasRef.current;
       if (!canvas) return;
       const dpr = Math.min(2, window.devicePixelRatio || 1);
-      const cssW = frameDims.w;
-      const cssH = frameDims.h;
-      const targetW = cssW * dpr;
-      const targetH = cssH * dpr;
-      if (canvas.width !== targetW || canvas.height !== targetH) {
-        canvas.width = targetW;
-        canvas.height = targetH;
-        canvas.style.width = cssW + 'px';
-        canvas.style.height = cssH + 'px';
+      const { w, h } = stageDims;
+      if (canvas.width !== w * dpr || canvas.height !== h * dpr) {
+        canvas.width = w * dpr;
+        canvas.height = h * dpr;
         scratchRef.current = {};
       }
       const ctx = canvas.getContext('2d');
       if (!ctx) return;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-
       const frame: AudioFrame | null = engine.sample(now);
       if (!frame) {
         ctx.fillStyle = rgb(paletteCurrentRef.current.bg, 1);
-        ctx.fillRect(0, 0, cssW, cssH);
+        ctx.fillRect(0, 0, w, h);
         return;
       }
       if (frame.beat) lastBeatRef.current = now;
-      const beatFlash = Math.max(0, 1 - (now - lastBeatRef.current) / 80);
-      if (frame.bpm !== bpm) setBpm(frame.bpm);
-
-      const rc: RenderContext = {
-        ctx,
-        w: cssW,
-        h: cssH,
-        palette: paletteCurrentRef.current,
-        frame,
-        now,
-        beatFlash,
-        bandScale,
-        scratch: scratchRef.current,
-      };
-      renderMode(mode, rc);
+      const beatFlash = reducedMotion.current ? 0 : Math.max(0, 1 - (now - lastBeatRef.current) / 80);
+      setBpm((b) => (Math.round(frame.bpm) !== Math.round(b) ? frame.bpm : b));
+      renderMode(mode, { ctx, w, h, palette: paletteCurrentRef.current, frame, now, beatFlash, bandScale, scratch: scratchRef.current });
     };
-    rafRef.current = requestAnimationFrame(loop);
-    return () => { if (rafRef.current) cancelAnimationFrame(rafRef.current); };
-  }, [mode, frameDims, bandScale, engine, bpm]);
+    raf = requestAnimationFrame(loop);
+    return () => cancelAnimationFrame(raf);
+  }, [mode, stageDims, bandScale, engine]);
 
-  // File drop handler
-  useEffect(() => {
-    const stage = frameRef.current?.parentElement;
-    if (!stage) return;
-    const onDragOver = (e: DragEvent) => { e.preventDefault(); setDragOver(true); };
-    const onDragLeave = () => setDragOver(false);
-    const onDrop = async (e: DragEvent) => {
-      e.preventDefault();
-      setDragOver(false);
-      const f = e.dataTransfer?.files?.[0];
-      if (f) loadFile(f);
-    };
-    stage.addEventListener('dragover', onDragOver);
-    stage.addEventListener('dragleave', onDragLeave);
-    stage.addEventListener('drop', onDrop);
-    return () => {
-      stage.removeEventListener('dragover', onDragOver);
-      stage.removeEventListener('dragleave', onDragLeave);
-      stage.removeEventListener('drop', onDrop);
-    };
-  }, []);
-
-  const loadFile = useCallback(async (file: File) => {
+  const playFile = useCallback(async (file: File, known?: TrackMeta) => {
+    setLoading(known?.id ?? 'file');
     try {
       await engine.loadFile(file);
       setPlaying(true);
       setInputType('file');
-      // Extract ID3 with jsmediatags
+      setBpm(0);
+      const fallback = { id: 'file', title: file.name.replace(/\.[^.]+$/, ''), artist: 'From your file' };
+      if (known) { setMeta(known); return; }
+      setMeta(fallback);
       try {
         const jsmediatags = (await import('jsmediatags')).default;
         jsmediatags.read(file, {
           onSuccess: (r) => {
             const t = r.tags;
             let cover: string | undefined;
-            if (t.picture) {
-              const { data, format } = t.picture;
-              const bytes = new Uint8Array(data);
-              const blob = new Blob([bytes], { type: format });
-              cover = URL.createObjectURL(blob);
-            }
-            setMeta({
-              title: t.title || file.name.replace(/\.[^.]+$/, ''),
-              artist: t.artist || 'Unknown artist',
-              album: t.album,
-              cover,
-            });
+            if (t.picture) cover = URL.createObjectURL(new Blob([new Uint8Array(t.picture.data)], { type: t.picture.format }));
+            setMeta({ id: 'file', title: t.title || fallback.title, artist: t.artist || fallback.artist, cover });
           },
-          onError: () => {
-            setMeta({ title: file.name.replace(/\.[^.]+$/, ''), artist: 'Unknown artist' });
-          },
+          onError: () => {},
         });
-      } catch {
-        setMeta({ title: file.name.replace(/\.[^.]+$/, ''), artist: 'Unknown artist' });
-      }
+      } catch { /* tags are optional */ }
     } catch (e) {
-      showToast('Could not load audio: ' + (e as Error).message);
+      say(`That file would not play (${(e as Error).message}). Try an MP3, WAV, OGG or M4A.`, true);
+    } finally {
+      setLoading(null);
     }
-  }, [engine]);
+  }, [engine, say]);
 
-  const onFileInput: React.ChangeEventHandler<HTMLInputElement> = (e) => {
-    const f = e.target.files?.[0];
-    if (f) loadFile(f);
-    e.target.value = '';
-  };
+  const playShowcase = useCallback(async (t: ShowcaseTrack) => {
+    if (meta?.id === t.id && inputType === 'file') {
+      await engine.togglePlay();
+      setPlaying(engine.playing);
+      return;
+    }
+    setLoading(t.id);
+    await engine.stop(); // the old track's tempo must not show while the new one renders
+    setBpm(0);
+    const file = await showcaseFile(t);
+    await playFile(file, { id: t.id, title: t.title, artist: `${t.artist}, ${t.genre}`, cover: coverUrl(t) });
+  }, [engine, inputType, meta, playFile]);
+
+  // Drop an audio file anywhere on the page
+  useEffect(() => {
+    const over = (e: DragEvent) => { e.preventDefault(); setDragOver(true); };
+    const leave = (e: DragEvent) => { if (!e.relatedTarget) setDragOver(false); };
+    const drop = (e: DragEvent) => {
+      e.preventDefault();
+      setDragOver(false);
+      const f = e.dataTransfer?.files?.[0];
+      if (f) playFile(f);
+    };
+    window.addEventListener('dragover', over);
+    window.addEventListener('dragleave', leave);
+    window.addEventListener('drop', drop);
+    return () => { window.removeEventListener('dragover', over); window.removeEventListener('dragleave', leave); window.removeEventListener('drop', drop); };
+  }, [playFile]);
 
   const toggleMic = useCallback(async () => {
     if (inputType === 'mic') {
@@ -252,27 +216,24 @@ function App() {
       await engine.startMic();
       setInputType('mic');
       setPlaying(true);
-      setMeta({ title: 'Microphone', artist: 'Live input' });
-    } catch (e) {
-      showToast('Microphone access denied');
+      setBpm(0);
+      setMeta({ id: 'mic', title: 'Microphone', artist: 'Listening to the room' });
+    } catch {
+      say('The microphone is blocked. Allow it in the browser’s site settings, then try again.', true);
     }
-  }, [inputType, engine]);
+  }, [inputType, engine, say]);
 
   const togglePlay = useCallback(async () => {
+    if (inputType === 'idle') return playShowcase(SHOWCASE[0]);
     if (inputType === 'file') {
       await engine.togglePlay();
       setPlaying(engine.playing);
     }
-  }, [inputType, engine]);
+  }, [inputType, engine, playShowcase]);
 
-  // Fullscreen
   const toggleFullscreen = useCallback(() => {
-    const el = document.documentElement;
-    if (!document.fullscreenElement) {
-      el.requestFullscreen?.().catch(() => {});
-    } else {
-      document.exitFullscreen?.().catch(() => {});
-    }
+    if (!document.fullscreenElement) document.documentElement.requestFullscreen?.().catch(() => {});
+    else document.exitFullscreen?.().catch(() => {});
   }, []);
   useEffect(() => {
     const onFs = () => setIsFullscreen(!!document.fullscreenElement);
@@ -280,262 +241,270 @@ function App() {
     return () => document.removeEventListener('fullscreenchange', onFs);
   }, []);
 
-  // Idle controls
+  // In full screen the chips hide after 4 s without input
   useEffect(() => {
-    const onMove = () => {
+    const wake = () => {
       setIdle(false);
       if (idleTimerRef.current) window.clearTimeout(idleTimerRef.current);
-      idleTimerRef.current = window.setTimeout(() => setIdle(true), 10000);
+      idleTimerRef.current = window.setTimeout(() => setIdle(true), 4000);
     };
-    onMove();
-    window.addEventListener('mousemove', onMove);
-    window.addEventListener('touchstart', onMove);
-    window.addEventListener('keydown', onMove);
+    wake();
+    ['mousemove', 'touchstart', 'keydown'].forEach((ev) => window.addEventListener(ev, wake));
     return () => {
-      window.removeEventListener('mousemove', onMove);
-      window.removeEventListener('touchstart', onMove);
-      window.removeEventListener('keydown', onMove);
+      ['mousemove', 'touchstart', 'keydown'].forEach((ev) => window.removeEventListener(ev, wake));
       if (idleTimerRef.current) window.clearTimeout(idleTimerRef.current);
     };
   }, []);
 
-  // Keyboard shortcuts
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if ((e.target as HTMLElement)?.tagName === 'INPUT') return;
-      if (e.key === 'f' || e.key === 'F') { toggleFullscreen(); }
-      else if (e.key === ' ') { e.preventDefault(); togglePlay(); }
-      else if (e.key >= '1' && e.key <= '7') {
-        const idx = parseInt(e.key, 10) - 1;
-        if (MODE_LIST[idx]) setMode(MODE_LIST[idx].id);
-      }
+      const t = e.target as HTMLElement;
+      if (t?.tagName === 'INPUT' || t?.getAttribute('role') === 'slider') return;
+      if (e.key === 'f' || e.key === 'F') toggleFullscreen();
+      else if (e.key === ' ' && t?.tagName !== 'BUTTON') { e.preventDefault(); togglePlay(); }
+      else if (e.key >= '1' && e.key <= '7') setMode(MODE_LIST[+e.key - 1].id);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [toggleFullscreen, togglePlay]);
 
-  function showToast(msg: string) {
-    setToast(msg);
-    window.setTimeout(() => setToast(null), 2200);
-  }
+  const stamp = () => new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+  const download = (blob: Blob, name: string) => {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = name;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
+  };
 
-  const downloadPng = useCallback(() => {
+  // The crop guide for the chosen format, centred in the stage, in CSS pixels
+  const guide = (() => {
+    const r = ASPECT_RATIO[aspect];
+    let gw = stageDims.w, gh = gw / r;
+    if (gh > stageDims.h) { gh = stageDims.h; gw = gh * r; }
+    return { x: (stageDims.w - gw) / 2, y: (stageDims.h - gh) / 2, w: gw, h: gh };
+  })();
+  const guideShown = Math.abs(guide.w - stageDims.w) > 8 || Math.abs(guide.h - stageDims.h) > 8;
+
+  const saveFrame = useCallback(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    const ts = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
-    canvas.toBlob((blob) => {
-      if (!blob) return;
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `visual-flux-${ts}.png`;
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
-    }, 'image/png');
-  }, []);
-
-  const recordLoop = useCallback(async () => {
-    if (recordingProgress !== null) return;
-    if (inputType === 'idle') { showToast('Load audio or enable mic first'); return; }
-
-    // Offscreen 9:16 canvas
-    const ow = 1080;
-    const oh = 1920;
+    const [ow, oh] = EXPORT_SIZE[aspect];
+    const scale = canvas.width / stageDims.w;
     const off = document.createElement('canvas');
-    off.width = ow; off.height = oh;
+    off.width = ow;
+    off.height = oh;
+    off.getContext('2d')!.drawImage(canvas, guide.x * scale, guide.y * scale, guide.w * scale, guide.h * scale, 0, 0, ow, oh);
+    off.toBlob((blob) => {
+      if (!blob) return;
+      download(blob, `visual-flux-${stamp()}.png`);
+      say(`Frame saved, ${ow} by ${oh} PNG.`);
+    }, 'image/png');
+  }, [aspect, guide.x, guide.y, guide.w, guide.h, stageDims.w, say]);
+
+  const recordLoop = useCallback(() => {
+    if (recording !== null || inputType === 'idle') return;
+    const [ow, oh] = EXPORT_SIZE[aspect];
+    const off = document.createElement('canvas');
+    off.width = ow;
+    off.height = oh;
     const offCtx = off.getContext('2d')!;
-
-    const audioStream = engine.getCaptureStream();
-    const videoStream = off.captureStream(60);
-    if (audioStream) {
-      audioStream.getAudioTracks().forEach(t => videoStream.addTrack(t));
-    }
-
-    const mime = MediaRecorder.isTypeSupported('video/webm;codecs=vp9,opus')
-      ? 'video/webm;codecs=vp9,opus'
-      : 'video/webm';
-    const rec = new MediaRecorder(videoStream, { mimeType: mime, videoBitsPerSecond: 6_000_000 });
+    const stream = off.captureStream(60);
+    engine.getCaptureStream()?.getAudioTracks().forEach((t) => stream.addTrack(t));
+    const mime = MediaRecorder.isTypeSupported('video/webm;codecs=vp9,opus') ? 'video/webm;codecs=vp9,opus' : 'video/webm';
+    const rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 6_000_000 });
     const chunks: Blob[] = [];
     rec.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
-
-    const localScratch: ScratchState = {};
-    let stopAt = 0;
+    const scratch: ScratchState = {};
     const start = performance.now();
+    let raf = 0;
     const tick = () => {
       const now = performance.now();
-      const t = (now - start) / 5000;
-      setRecordingProgress(Math.min(1, t));
-      if (t >= 1) {
-        rec.stop();
-        return;
-      }
+      const t = (now - start) / (LOOP_SECONDS * 1000);
+      setRecording(Math.min(1, t));
+      if (t >= 1) { rec.stop(); return; }
       const frame = engine.sample(now);
       if (frame) {
         const rc: RenderContext = {
-          ctx: offCtx,
-          w: ow, h: oh,
-          palette: paletteCurrentRef.current,
-          frame,
-          now,
-          beatFlash: frame.beat ? 1 : Math.max(0, 1 - (now - lastBeatRef.current) / 80),
-          bandScale,
-          scratch: localScratch,
+          ctx: offCtx, w: ow, h: oh, palette: paletteCurrentRef.current, frame, now,
+          beatFlash: reducedMotion.current ? 0 : Math.max(0, 1 - (now - lastBeatRef.current) / 80),
+          bandScale, scratch,
         };
         renderMode(mode, rc);
       }
-      stopAt = requestAnimationFrame(tick);
+      raf = requestAnimationFrame(tick);
     };
-
     rec.onstop = () => {
-      cancelAnimationFrame(stopAt);
-      const blob = new Blob(chunks, { type: 'video/webm' });
-      const url = URL.createObjectURL(blob);
-      const ts = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `visual-flux-loop-${ts}.webm`;
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(url), 2000);
-      setRecordingProgress(null);
-      showToast('Loop exported');
+      cancelAnimationFrame(raf);
+      download(new Blob(chunks, { type: 'video/webm' }), `visual-flux-loop-${aspect.replace(':', 'x')}-${stamp()}.webm`);
+      setRecording(null);
+      say(`Loop saved, ${LOOP_SECONDS} s WebM at ${ow} by ${oh}.`);
     };
-
     rec.start();
-    requestAnimationFrame(tick);
-  }, [bandScale, engine, inputType, mode, recordingProgress]);
+    raf = requestAnimationFrame(tick);
+  }, [aspect, bandScale, engine, inputType, mode, recording, say]);
 
   const copyShareLink = useCallback(() => {
-    const s = { mode, palette: paletteId, aspect, response, ...bandScale };
-    const h = encodeHash(s);
+    const h = encodeHash({ mode, palette: paletteId, aspect, response, ...bandScale });
     history.replaceState(null, '', window.location.pathname + window.location.search + h);
-    const url = window.location.href;
-    navigator.clipboard?.writeText(url).then(
-      () => showToast('Link copied'),
-      () => showToast('Copy failed'),
+    navigator.clipboard?.writeText(window.location.href).then(
+      () => say('Link copied. It opens with this mode, palette, format and tuning.'),
+      () => say('Could not reach the clipboard. The link is in the address bar.', true),
     );
-  }, [mode, paletteId, aspect, response, bandScale]);
+  }, [mode, paletteId, aspect, response, bandScale, say]);
 
-  const palettePreview = (p: Palette) => ({
-    background: `conic-gradient(${rgb(p.primary)} 0deg 120deg, ${rgb(p.secondary)} 120deg 240deg, ${rgb(p.accent)} 240deg 360deg)`,
-  });
+  const active = inputType !== 'idle';
+  const bpmShown = bpm >= 60 && bpm <= 200;
+  const bandsTouched = Object.values(bandScale).some((v) => v !== 1);
 
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
-
-  return (
-    <div className={`app ${isFullscreen ? 'fullscreen' : ''} ${idle && isFullscreen ? 'idle' : ''} ${dragOver ? 'drag-over' : ''}`}>
-      <div className="stage">
-        <div
-          ref={frameRef}
-          className="stage-frame"
-          style={{ width: frameDims.w, height: frameDims.h }}
-          onClick={() => inputType === 'file' && togglePlay()}
-        >
-          <canvas ref={canvasRef} />
-          {inputType !== 'idle' && meta && (
-            <div className="track-card">
-              {meta.cover ? <img src={meta.cover} alt="" /> : <div style={{ width: 44, height: 44, borderRadius: 6, background: 'rgba(255,255,255,0.08)' }} />}
-              <div className="meta">
-                <div className="title">{meta.title || 'Untitled'}</div>
-                <div className="artist">{meta.artist || 'Unknown'}</div>
-              </div>
-            </div>
-          )}
-          {inputType !== 'idle' && (
-            <div className="bpm-badge">
-              <div className="big">{bpm >= 60 && bpm <= 200 ? bpm.toFixed(0) : '—'}</div>
-              <div className="label">BPM</div>
-            </div>
-          )}
-          {inputType === 'idle' && (
-            <div className="dropzone-hint">
-              <h1>Visual Flux</h1>
-              <p>Drag an audio file anywhere · or <span className="accent">click ↓ Load</span></p>
-              <p style={{ marginTop: 8, fontSize: 11 }}>or use the microphone</p>
-            </div>
-          )}
-          {recordingProgress !== null && (
-            <div className="recording-bar"><div style={{ transform: `scaleX(${recordingProgress})` }} /></div>
-          )}
-        </div>
+  const nowPlaying = (
+    <div className="now">
+      {meta?.cover ? <img src={meta.cover} alt="" /> : <span className="cover-blank"><Waveform size={18} /></span>}
+      <div className="now-text">
+        <b>{meta?.title ?? 'Nothing playing'}</b>
+        <span>{meta?.artist ?? 'Pick a track to start'}</span>
       </div>
-
-      <div className="controls">
-        <div className="row">
-          <div className="mode-strip">
-            {MODE_LIST.map(m => (
-              <button key={m.id} data-active={mode === m.id} onClick={() => setMode(m.id)}>{m.label}</button>
-            ))}
-          </div>
-          <div className="sep" />
-          <div className="palette-strip">
-            {PALETTES.map(p => (
-              <button
-                key={p.id}
-                className="palette-chip"
-                title={p.name}
-                data-active={paletteId === p.id}
-                style={palettePreview(p)}
-                onClick={() => setPaletteId(p.id)}
-              />
-            ))}
-          </div>
-          <div className="sep" />
-          <div className="row" style={{ gap: 4 }}>
-            {ASPECTS.map(a => (
-              <button key={a} data-active={aspect === a} onClick={() => setAspect(a)} style={{ fontSize: 11, padding: '4px 7px' }}>{a}</button>
-            ))}
-          </div>
-          <div className="grow" />
-          <button onClick={toggleFullscreen} title="Toggle fullscreen (F)" className="icon-btn">⛶ {isFullscreen ? 'Exit' : 'Fullscreen'}</button>
-        </div>
-
-        <div className="row">
-          <input ref={fileInputRef} type="file" accept="audio/*" onChange={onFileInput} style={{ display: 'none' }} />
-          <button onClick={() => fileInputRef.current?.click()} className="icon-btn">↓ Load audio</button>
-          {inputType === 'file' && (
-            <button onClick={togglePlay} className="icon-btn">{playing ? '⏸ Pause' : '▶ Play'}</button>
-          )}
-          <button onClick={toggleMic} data-active={inputType === 'mic'} className="icon-btn">🎙 {inputType === 'mic' ? 'Stop mic' : 'Mic'}</button>
-          {inputType === 'mic' && (
-            <div className="slider-cell" style={{ minWidth: 140 }}>
-              <label>Sensitivity <span className="val">{Math.round(micSens * 100)}%</span></label>
-              <input type="range" min={0} max={1} step={0.01} value={micSens} onChange={e => setMicSens(parseFloat(e.target.value))} />
-            </div>
-          )}
-          <div className="sep" />
-          <div className="slider-cell">
-            <label>Response <span className="val">{response.toFixed(2)}</span></label>
-            <input type="range" min={0.4} max={0.95} step={0.01} value={response} onChange={e => setResponse(parseFloat(e.target.value))} />
-          </div>
-          <div className="grow" />
-          <button onClick={downloadPng} className="icon-btn" title="Save PNG screenshot">🖼 PNG</button>
-          <button onClick={recordLoop} className="icon-btn" disabled={recordingProgress !== null || inputType === 'idle'} title="Record 5s WebM 9:16 loop">
-            {recordingProgress !== null ? `Recording ${Math.round(recordingProgress * 100)}%` : '⏺ Loop 9:16'}
-          </button>
-          <button onClick={copyShareLink} className="icon-btn" title="Copy shareable link">🔗 Copy link</button>
-          <button className="collapse-toggle" onClick={() => setBandsOpen(o => !o)}>{bandsOpen ? '▾ Bands' : '▸ Bands'}</button>
-        </div>
-
-        {bandsOpen && (
-          <div className="bands">
-            <BandSlider label="Sub 20–60 Hz" value={bandScale.sub} onChange={v => setBandScale(s => ({ ...s, sub: v }))} />
-            <BandSlider label="Bass 60–250 Hz" value={bandScale.bass} onChange={v => setBandScale(s => ({ ...s, bass: v }))} />
-            <BandSlider label="Mid 250 Hz–4 kHz" value={bandScale.mid} onChange={v => setBandScale(s => ({ ...s, mid: v }))} />
-            <BandSlider label="Treble 4 kHz+" value={bandScale.treble} onChange={v => setBandScale(s => ({ ...s, treble: v }))} />
-          </div>
-        )}
-      </div>
-
-      {toast && <div className="toast">{toast}</div>}
     </div>
   );
-}
 
-function BandSlider({ label, value, onChange }: { label: string; value: number; onChange: (v: number) => void }) {
+  const tracks = (
+    <section className={`col col-tracks ${tab === 'tracks' ? 'on' : ''}`} aria-label="Tracks">
+      <h2>Tracks</h2>
+      <ul className="tracks">
+        {SHOWCASE.map((t) => {
+          const on = meta?.id === t.id;
+          return (
+            <li key={t.id}>
+              <button className={`track ${on ? 'on' : ''}`} onClick={() => playShowcase(t)} aria-pressed={on}>
+                <img src={coverUrl(t)} alt="" />
+                <span className="track-text"><b>{t.title}</b><span>{t.artist}, {t.genre}</span></span>
+                <span className="track-end">
+                  {loading === t.id ? <span className="num">Loading</span>
+                    : on && playing ? <Pause size={16} weight="fill" aria-label="Pause" />
+                    : <span className="num">{t.bpm}</span>}
+                </span>
+              </button>
+            </li>
+          );
+        })}
+        {meta?.id === 'file' && (
+          <li>
+            <button className="track on" onClick={togglePlay} aria-pressed>
+              {meta.cover ? <img src={meta.cover} alt="" /> : <span className="cover-blank"><Waveform size={18} /></span>}
+              <span className="track-text"><b>{meta.title}</b><span>{meta.artist}</span></span>
+              <span className="track-end">{playing ? <Pause size={16} weight="fill" aria-label="Pause" /> : <Play size={16} weight="fill" aria-label="Play" />}</span>
+            </button>
+          </li>
+        )}
+      </ul>
+      <div className="sources">
+        <input ref={fileInputRef} type="file" accept="audio/*" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) playFile(f); e.target.value = ''; }} />
+        <button className="btn" onClick={() => fileInputRef.current?.click()}><FolderOpen size={18} />Open a file</button>
+        <button className={`btn ${inputType === 'mic' ? 'sel' : ''}`} onClick={toggleMic} aria-pressed={inputType === 'mic'}>
+          {inputType === 'mic' ? <MicrophoneSlash size={18} /> : <Microphone size={18} />}{inputType === 'mic' ? 'Stop microphone' : 'Microphone'}
+        </button>
+      </div>
+      {inputType === 'mic' && <Fader label="Mic sensitivity" value={micSens} min={0} max={1} step={0.01} display={`${Math.round(micSens * 100)}%`} onChange={setMicSens} />}
+    </section>
+  );
+
   return (
-    <div className="slider-cell">
-      <label>{label} <span className="val">{value.toFixed(2)}×</span></label>
-      <input type="range" min={0} max={2} step={0.01} value={value} onChange={e => onChange(parseFloat(e.target.value))} />
+    <div className={`app ${isFullscreen ? 'fullscreen' : ''} ${idle && isFullscreen ? 'idle' : ''}`}>
+      <header className="top">
+        <h1 className="wm">Visual Flux</h1>
+        <div className="top-now">{nowPlaying}</div>
+        <div className="bpm" aria-live="polite">
+          {active ? (bpmShown ? <><span className="num">{Math.round(bpm)}</span>BPM</> : <span className="finding">Finding the tempo</span>) : null}
+        </div>
+        <button className="btn fs" onClick={toggleFullscreen} aria-label={isFullscreen ? 'Exit full screen' : 'Full screen'}>
+          {isFullscreen ? <ArrowsIn size={18} /> : <ArrowsOut size={18} />}<span>{isFullscreen ? 'Exit full screen' : 'Full screen'}</span>
+        </button>
+      </header>
+
+      <div className={`stage ${dragOver ? 'drag' : ''}`} ref={stageRef} onClick={() => inputType === 'file' && togglePlay()}>
+        <canvas ref={canvasRef} style={{ width: stageDims.w, height: stageDims.h }} />
+        {guideShown && active && (
+          <div className="guide" style={{ left: guide.x, top: guide.y, width: guide.w, height: guide.h }} aria-hidden>
+            <span>{aspect} {recording !== null ? `recording, ${Math.ceil(LOOP_SECONDS * (1 - recording))} s left` : 'export'}</span>
+          </div>
+        )}
+        {recording !== null && <div className="rec-bar" aria-hidden><i style={{ transform: `scaleX(${recording})` }} /></div>}
+        {!active && (
+          <div className="start">
+            <p className="start-title">Pick a track and watch it move</p>
+            <button className="btn pri" onClick={(e) => { e.stopPropagation(); playShowcase(SHOWCASE[0]); }}>
+              <Play size={18} weight="fill" />Play {SHOWCASE[0].title}
+            </button>
+            <p className="start-sub">or drop an audio file anywhere on the page</p>
+          </div>
+        )}
+        {dragOver && <div className="drop">Drop to play this file</div>}
+        {isFullscreen && <div className="fs-chip">{nowPlaying}{active && bpmShown && <span className="num">{Math.round(bpm)} BPM</span>}</div>}
+      </div>
+
+      <div className="np">
+        {nowPlaying}
+        <button className="play" onClick={inputType === 'mic' ? toggleMic : togglePlay} aria-label={inputType === 'mic' ? 'Stop microphone' : playing ? 'Pause' : 'Play'}>
+          {inputType === 'mic' ? <Stop size={20} weight="fill" /> : playing ? <Pause size={20} weight="fill" /> : <Play size={20} weight="fill" />}
+        </button>
+      </div>
+      <div className="tabs" role="tablist">
+        {(['tracks', 'look', 'tune', 'export'] as Tab[]).map((t) => (
+          <button key={t} role="tab" aria-selected={tab === t} className={tab === t ? 'on' : ''} onClick={() => setTab(t)}>{t[0].toUpperCase() + t.slice(1)}</button>
+        ))}
+      </div>
+
+      <main className="deck">
+        {tracks}
+        <section className={`col col-mode ${tab === 'look' ? 'on' : ''}`} aria-label="Mode">
+          <h2>Mode</h2>
+          <div className="modes">
+            {MODE_LIST.map((m, i) => (
+              <button key={m.id} className={mode === m.id ? 'on' : ''} aria-pressed={mode === m.id} onClick={() => setMode(m.id)}>
+                {m.label}<span className="num">{i + 1}</span>
+              </button>
+            ))}
+          </div>
+        </section>
+        <section className={`col col-palette ${tab === 'look' ? 'on' : ''}`} aria-label="Palette">
+          <h2>Palette</h2>
+          <ul className="pals">
+            {PALETTES.map((p) => (
+              <li key={p.id}>
+                <button className={paletteId === p.id ? 'on' : ''} aria-pressed={paletteId === p.id} onClick={() => setPaletteId(p.id)}>
+                  <span className="sw" aria-hidden><i style={{ background: rgb(p.primary) }} /><i style={{ background: rgb(p.chromatic ? [60, 200, 90] : p.secondary) }} />{p.chromatic && <i style={{ background: rgb([60, 60, 255]) }} />}</span>
+                  {p.name}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+        <section className={`col col-tune ${tab === 'tune' ? 'on' : ''}`} aria-label="Tune">
+          <h2>Tune {bandsTouched && <button className="link" onClick={() => setBandScale({ ...DEFAULT_BAND_SCALE })}>Reset bands</button>}</h2>
+          <Fader label="Response" value={response} min={0.4} max={0.95} step={0.01} display={responseWord(response)} onChange={setResponse} />
+          <Fader label="Sub, 20 to 60 Hz" value={bandScale.sub} min={0} max={2} step={0.05} display={`${bandScale.sub.toFixed(1)}x`} onChange={(v) => setBandScale((s) => ({ ...s, sub: v }))} />
+          <Fader label="Bass, 60 to 250 Hz" value={bandScale.bass} min={0} max={2} step={0.05} display={`${bandScale.bass.toFixed(1)}x`} onChange={(v) => setBandScale((s) => ({ ...s, bass: v }))} />
+          <Fader label="Mid, 250 Hz to 4 kHz" value={bandScale.mid} min={0} max={2} step={0.05} display={`${bandScale.mid.toFixed(1)}x`} onChange={(v) => setBandScale((s) => ({ ...s, mid: v }))} />
+          <Fader label="Treble, 4 kHz and up" value={bandScale.treble} min={0} max={2} step={0.05} display={`${bandScale.treble.toFixed(1)}x`} onChange={(v) => setBandScale((s) => ({ ...s, treble: v }))} />
+        </section>
+        <section className={`col col-export ${tab === 'export' ? 'on' : ''}`} aria-label="Export">
+          <h2>Export</h2>
+          <div className="seg" role="radiogroup" aria-label="Format">
+            {ASPECTS.map((a) => (
+              <button key={a} role="radio" aria-checked={aspect === a} className={aspect === a ? 'on' : ''} onClick={() => setAspect(a)}>{a}</button>
+            ))}
+          </div>
+          <button className="btn pri wide" onClick={recordLoop} disabled={!active || recording !== null}>
+            <Record size={18} weight="fill" />{recording !== null ? `Recording, ${Math.ceil(LOOP_SECONDS * (1 - recording))} s left` : `Record ${LOOP_SECONDS} s loop`}
+          </button>
+          <button className="btn wide" onClick={saveFrame} disabled={!active}><ImageIcon size={18} />Save frame</button>
+          <button className="btn wide" onClick={copyShareLink}><LinkSimple size={18} />Copy link to this look</button>
+          <p className="hint">{active ? 'Space plays and pauses, 1 to 7 switch mode, F is full screen.' : 'Play a track to record a loop or save a frame.'}</p>
+        </section>
+      </main>
+
+      <div className={`status ${status?.error ? 'err' : ''}`} role="status" aria-live="polite">{status?.text}</div>
     </div>
   );
 }

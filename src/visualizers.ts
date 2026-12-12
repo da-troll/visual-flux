@@ -38,7 +38,7 @@ export function clearStage(rc: RenderContext) {
   ctx.fillStyle = rgb(palette.bg, 1);
   ctx.fillRect(0, 0, w, h);
   if (beatFlash > 0) {
-    ctx.fillStyle = rgb(palette.primary, Math.min(0.3, beatFlash * 0.3));
+    ctx.fillStyle = rgb(palette.primary, Math.min(0.06, beatFlash * 0.06));
     ctx.fillRect(0, 0, w, h);
   }
 }
@@ -50,7 +50,7 @@ export function drawBars(rc: RenderContext) {
   const binHz = nyquist / bins.length;
   const numBars = 64;
   const F_LO = 30;
-  const F_HI = Math.min(20000, nyquist); // full audible range
+  const F_HI = Math.min(16000, nyquist); // lossy encodes stop at 16 kHz; above it the bars never move
   const ratio = F_HI / F_LO;
   const barWPad = w * 0.05;
   const usableW = w - barWPad * 2;
@@ -58,15 +58,15 @@ export function drawBars(rc: RenderContext) {
   const gap = usableW / numBars * 0.22;
 
   for (let i = 0; i < numBars; i++) {
-    // Log-spaced frequency grouping — each bar covers a constant ratio of the spectrum.
+    // Log-spaced frequency grouping: each bar covers a constant ratio of the spectrum.
     const hz0 = F_LO * Math.pow(ratio, i / numBars);
     const hz1 = F_LO * Math.pow(ratio, (i + 1) / numBars);
-    const hzMid = Math.sqrt(hz0 * hz1); // geometric mean — log-space centre
+    const hzMid = Math.sqrt(hz0 * hz1); // geometric mean, log-space centre
     const bin0 = Math.max(1, Math.floor(hz0 / binHz));
     const bin1 = Math.min(bins.length, Math.ceil(hz1 / binHz));
     // If the bar spans 2+ bins, take MAX (preserves transients in wide treble bars).
     // If it spans <=1 bin, INTERPOLATE between adjacent bins at the bar's centre freq
-    // — fixes the low-end staircase where many bars share the same bin.
+    // This fixes the low-end staircase where many bars share the same bin.
     let amp: number;
     if (bin1 - bin0 >= 2) {
       let max = 0;
@@ -79,6 +79,7 @@ export function drawBars(rc: RenderContext) {
       const t = Math.max(0, Math.min(1, fbin - lo));
       amp = (bins[lo] * (1 - t) + bins[hi] * t) / 255;
     }
+    if (amp > 0.02) amp = Math.min(1, amp + Math.max(0, Math.log2(hzMid / 400)) * 0.045); // music falls ~3 dB/octave
     const mul = bandMultiplier((hz0 + hz1) / 2, rc.bandScale);
     const hh = Math.pow(amp, 0.9) * mul * h * 0.78;
 
@@ -88,21 +89,17 @@ export function drawBars(rc: RenderContext) {
     if (palette.chromatic) {
       const hue = hueFromHz((hz0 + hz1) / 2);
       ctx.fillStyle = `hsl(${hue}, 90%, ${40 + amp * 30}%)`;
-      ctx.shadowColor = `hsla(${hue}, 95%, 60%, 0.7)`;
     } else {
       const t = i / numBars;
       const r = palette.primary[0] * (1 - t) + palette.secondary[0] * t;
       const g = palette.primary[1] * (1 - t) + palette.secondary[1] * t;
       const b = palette.primary[2] * (1 - t) + palette.secondary[2] * t;
       ctx.fillStyle = `rgba(${r | 0}, ${g | 0}, ${b | 0}, 1)`;
-      ctx.shadowColor = rgb([r, g, b], 0.7);
     }
-    ctx.shadowBlur = 16 + amp * 24;
     const radius = Math.min(barW / 2, 6);
     roundedRect(ctx, x, y, barW, hh, radius);
     ctx.fill();
   }
-  ctx.shadowBlur = 0;
 }
 
 function roundedRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
@@ -123,21 +120,20 @@ export function drawWave(rc: RenderContext) {
   const time = frame.timeFloat;
   ctx.lineWidth = 3;
   ctx.strokeStyle = rgb(palette.primary, 1);
-  ctx.shadowColor = rgb(palette.primary, 0.8);
-  ctx.shadowBlur = 22;
   ctx.beginPath();
+  let peak = 0;
+  for (let i = 0; i < time.length; i++) peak = Math.max(peak, Math.abs(time[i]));
+  const gain = 0.42 / Math.max(0.25, peak);
   const step = Math.max(1, Math.floor(time.length / w));
   for (let i = 0, x = 0; i < time.length; i += step, x = (i / time.length) * w) {
-    const y = h / 2 + time[i] * h * 0.4;
+    const y = h / 2 + time[i] * h * gain;
     if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
   }
   ctx.stroke();
   // Inner highlight
   ctx.lineWidth = 1;
   ctx.strokeStyle = rgb(palette.accent, 0.8);
-  ctx.shadowBlur = 0;
   ctx.stroke();
-  ctx.shadowBlur = 0;
 }
 
 export function drawSpectrogram(rc: RenderContext) {
@@ -152,11 +148,11 @@ export function drawSpectrogram(rc: RenderContext) {
   }
   const sp = scratch.spectrogram;
   // Scroll existing pixels left by 1
-  sp.ctx.drawImage(sp.canvas, -1, 0);
-  // Draw new column on the right
-  const colX = w - 1;
+  const dx = Math.max(1, Math.round(w / 600));
+  sp.ctx.drawImage(sp.canvas, -dx, 0);
+  const colX = w - dx;
   sp.ctx.fillStyle = rgb(palette.bg, 1);
-  sp.ctx.fillRect(colX, 0, 1, h);
+  sp.ctx.fillRect(colX, 0, dx, h);
   const bins = frame.freq;
   // Display log-frequency, low freq at bottom
   const nyquist = frame.sampleRate / 2;
@@ -184,7 +180,7 @@ export function drawSpectrogram(rc: RenderContext) {
       }
       void hue;
     }
-    sp.ctx.fillRect(colX, y, 1, 1);
+    sp.ctx.fillRect(colX, y, dx, 1);
   }
   ctx.drawImage(sp.canvas, 0, 0);
 }
@@ -201,8 +197,6 @@ export function drawRadial(rc: RenderContext) {
   const reach = Math.min(w, h) * 0.32;
   ctx.lineWidth = 2;
   ctx.strokeStyle = rgb(palette.primary, 1);
-  ctx.shadowColor = rgb(palette.primary, 0.7);
-  ctx.shadowBlur = 18;
   ctx.beginPath();
   const N = Math.min(720, time.length);
   for (let i = 0; i < N; i++) {
@@ -223,7 +217,6 @@ export function drawRadial(rc: RenderContext) {
   ctx.arc(0, 0, baseR, 0, TWO_PI);
   ctx.stroke();
   ctx.restore();
-  ctx.shadowBlur = 0;
 }
 
 export function drawLissajous(rc: RenderContext) {
@@ -232,19 +225,18 @@ export function drawLissajous(rc: RenderContext) {
   const time = frame.timeFloat;
   const freq = frame.freq;
   const cx = w / 2, cy = h / 2;
-  const R = Math.min(w, h) * 0.4;
-  // Use first half for X, second half for Y (mono-derived stereo)
+  // Phase portrait: x(t) against x(t + lag), centred on the mean so DC never pushes it off-centre.
+  const lag = 96;
+  const samples = Math.min(700, time.length - lag);
+  let mean = 0, peak = 0;
+  for (let i = 0; i < samples; i++) mean += time[i];
+  mean /= samples;
+  for (let i = 0; i < samples; i++) peak = Math.max(peak, Math.abs(time[i] - mean));
+  const R = (Math.min(w, h) * 0.42) / Math.max(0.2, peak);
   const trail = scratch.lissajous.trail;
-  const samples = Math.min(700, time.length / 2);
-  for (let i = 0; i < samples; i++) {
-    const x = cx + time[i] * R;
-    const y = cy + time[Math.floor(time.length / 2) + i] * R;
-    trail.push({ x, y });
-  }
+  for (let i = 0; i < samples; i++) trail.push({ x: cx + (time[i] - mean) * R, y: cy + (time[i + lag] - mean) * R });
   while (trail.length > 1400) trail.shift();
   ctx.lineWidth = 1.4;
-  ctx.shadowBlur = 12;
-  ctx.shadowColor = rgb(palette.primary, 0.8);
   ctx.beginPath();
   for (let i = 0; i < trail.length; i++) {
     const p = trail[i];
@@ -254,7 +246,6 @@ export function drawLissajous(rc: RenderContext) {
     ? `hsl(${hueFromHz(frame.centroidHz)}, 90%, 60%)`
     : rgb(palette.primary, 0.85);
   ctx.stroke();
-  ctx.shadowBlur = 0;
   void freq;
 }
 
@@ -274,18 +265,15 @@ export function drawConstellation(rc: RenderContext) {
   }
   const c = scratch.constellation;
   const cx = w / 2, cy = h / 2;
-  const baseR = Math.min(w, h) * 0.5;
   for (const s of c.stars) {
     const amp = frame.freq[s.bin] / 255;
-    const x = cx + Math.cos(s.angle) * s.r * baseR;
-    const y = cy + Math.sin(s.angle) * s.r * baseR;
-    const size = 0.8 + amp * 3.5;
-    const alpha = 0.25 + amp * 0.75;
+    const x = cx + Math.cos(s.angle) * s.r * w * 0.5;
+    const y = cy + Math.sin(s.angle) * s.r * h * 0.5;
+    const size = 1.2 + amp * 5;
+    const alpha = 0.35 + amp * 0.65;
     ctx.fillStyle = palette.chromatic
       ? `hsla(${hueFromHz((s.bin / frame.freq.length) * frame.sampleRate / 2)}, 95%, 70%, ${alpha})`
       : rgb(palette.primary, alpha);
-    ctx.shadowColor = ctx.fillStyle as string;
-    ctx.shadowBlur = 4 + amp * 8;
     ctx.beginPath();
     ctx.arc(x, y, size, 0, TWO_PI);
     ctx.fill();
@@ -309,7 +297,6 @@ export function drawConstellation(rc: RenderContext) {
     ctx.lineTo(b.x, b.y);
     ctx.stroke();
   }
-  ctx.shadowBlur = 0;
   void beatFlash;
 }
 
@@ -346,13 +333,10 @@ export function drawParticles(rc: RenderContext) {
     const a = Math.max(0, Math.min(1, p.life));
     if (p.hue >= 0) ctx.fillStyle = `hsla(${p.hue}, 95%, 65%, ${a})`;
     else ctx.fillStyle = rgb(palette.primary, a * 0.9);
-    ctx.shadowColor = ctx.fillStyle as string;
-    ctx.shadowBlur = 8;
     ctx.beginPath();
     ctx.arc(p.x, p.y, p.size, 0, TWO_PI);
     ctx.fill();
   }
-  ctx.shadowBlur = 0;
 }
 
 export const MODE_LIST: { id: ModeId; label: string }[] = [

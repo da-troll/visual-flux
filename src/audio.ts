@@ -1,8 +1,8 @@
 // Web Audio engine.
 //
-// Beat detection (post-Daniel-simplification): direct bass-bin onset detection.
+// Beat detection (post-simplification): direct bass-bin onset detection.
 //
-// v1.9 — DUAL-ANALYSER A/B PATH for onset detection:
+// v1.9, DUAL-ANALYSER A/B PATH for onset detection:
 //   - 'smoothed' (default, v1.6-v1.8 behaviour): read bass bins from the
 //     displayAnalyser. Smoothing 0.8 introduces ~50-80ms of phase delay on
 //     transients but matches the painted bars perfectly.
@@ -11,13 +11,13 @@
 //     onset fires on the raw transient instead of the smoothed envelope.
 //
 // Switch at runtime via `engine.setBeatPath('raw' | 'smoothed')`. The display
-// bars are unaffected — they always read from displayAnalyser. Toggle exposed
+// bars are unaffected, they always read from displayAnalyser. Toggle exposed
 // in App.tsx via `?beatpath=raw|smoothed` query param.
 //
 // Watch: with smoothing=0 the flash arrives ~50-80ms earlier; combined with
 // AudioContext.outputLatency (which already pulls the flash slightly EARLY
 // relative to audible audio on low-latency wired setups), the corrected flash
-// can OVERSHOOT to slightly early. Daniel A/Bs by ear — expected.
+// can OVERSHOOT to slightly early. Compare by ear, expected.
 
 export type InputSource = 'idle' | 'file' | 'mic';
 export type BeatPath = 'smoothed' | 'raw';
@@ -38,12 +38,12 @@ export interface AudioFrame {
 
 const FFT_SIZE = 2048;             // 21.5 Hz bins at 44.1 kHz
 const DISPLAY_SMOOTHING = 0.8;
-const DISPLAY_MIN_DB = -90;   // extended floor — treble is typically quieter per-bin than bass
+const DISPLAY_MIN_DB = -90;   // extended floor, treble is typically quieter per-bin than bass
 const DISPLAY_MAX_DB = -25;
-// Bass onset thresholds — bins 3..9 cover ~64–215 Hz at 44.1 kHz / fftSize 2048.
+// Bass onset thresholds, bins 3..9 cover ~64–215 Hz at 44.1 kHz / fftSize 2048.
 const BASS_BIN_LO = 3;
 const BASS_BIN_HI = 10;
-const BASS_ENERGY_FLOOR = 0.35;       // absolute floor — silence baseline
+const BASS_ENERGY_FLOOR = 0.35;       // absolute floor, silence baseline
 const BASS_RISE_TRIG = 0.08;          // minimum jump for an onset
 const ADAPTIVE_RATIO = 0.6;           // threshold = rollingMax * 0.6
 const ADAPTIVE_WINDOW = 200;          // ~3.3 s at 60 fps
@@ -108,7 +108,7 @@ export class AudioEngine {
       this.gain.connect(this.hpf);
       this.hpf.connect(this.displayAnalyser);
       // Tap the same post-HPF signal into the beat analyser. Doesn't affect
-      // playback — analysers are pass-through and beatAnalyser has no
+      // playback, analysers are pass-through and beatAnalyser has no
       // downstream connection.
       this.hpf.connect(this.beatAnalyser);
       this.displayAnalyser.connect(this.ctx.destination);
@@ -119,7 +119,7 @@ export class AudioEngine {
     this.smoothing = v;
     if (this.displayAnalyser) this.displayAnalyser.smoothingTimeConstant = v;
     // beatAnalyser smoothing intentionally stays at 0 regardless of the
-    // user-adjustable "response" slider — the slider tunes the look of the
+    // user-adjustable "response" slider, the slider tunes the look of the
     // bars, not the onset latency.
   }
 

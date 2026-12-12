@@ -11,7 +11,7 @@ export interface Palette {
 }
 
 export const PALETTES: Palette[] = [
-  { id: 'trollspace', name: 'Trollspace', bg: [15, 17, 23], primary: [255, 171, 0], secondary: [255, 0, 170], accent: [255, 230, 120] },
+  { id: 'amber',      name: 'Amber',      bg: [15, 17, 23], primary: [255, 171, 0], secondary: [255, 0, 170], accent: [255, 230, 120] },
   { id: 'synthwave',  name: 'Synthwave',  bg: [12, 8, 32],  primary: [255, 60, 200], secondary: [120, 60, 255], accent: [80, 230, 255] },
   { id: 'neon',       name: 'Neon',       bg: [4, 8, 14],   primary: [80, 220, 255], secondary: [120, 255, 60], accent: [255, 230, 60] },
   { id: 'forest',     name: 'Forest',     bg: [8, 14, 10],  primary: [120, 200, 80], secondary: [240, 180, 60], accent: [220, 240, 180] },
