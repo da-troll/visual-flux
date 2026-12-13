@@ -1,0 +1,101 @@
+{
+  "reviewer": "agent:main:main",
+  "builder": "agent:wilson:web-nightly-20261212",
+  "build_commit": "3a51937",
+  "rounds": 3,
+  "verdict": "pass",
+  "skill_evidence": "builder transcript a1d6f938: 1 design Skill call",
+  "routes": [
+    {
+      "route": "/",
+      "checked": "round 1: 32 of 32 shots opened, live at 1440 dpr 2. Round 2 (05b2fcd): 32 of 32 reopened, live at 1920 dpr 2. Round 3 (1097375, cf6fcff): 4 of 4 regenerated spectrogram shots opened; live tempo walk at 1920 dpr 2 in shot order; CPU throttle 3x to 6x. Demo take demo-20261213T013858 reviewed (frame every 4 s plus full narration). Details in round2 and round3",
+      "result": "pass"
+    }
+  ],
+  "rulings": {
+    "R1": {
+      "checked": "design-lint clean; live DOM: 0 select, 0 details, 0 title attributes; the only input is type=file behind Open a file (a file picker has no in-product alternative); faders are the build's own",
+      "result": "pass"
+    },
+    "R2": {
+      "checked": "round 2: Tracks and Palette are A to Z (Artemis, Comet, Cortina, Extra Time, Mexico City; Amber to Synthwave); Mode keeps its 1 to 7 key order, named on screen",
+      "result": "pass"
+    },
+    "R3": {
+      "checked": "no map",
+      "result": "n/a"
+    },
+    "R4": {
+      "checked": "no photos; track art tiles one size in every list",
+      "result": "n/a"
+    },
+    "R5": {
+      "checked": "round 3, live at 1920 dpr 2: Cortina 99 to 100, Kickoff 132 (twice), Artemis 124, Toronto 171 to 172, each after Finding the tempo and never a wrong value; builder log adds Comet 83 to 84. CPU throttle 4x and 6x (5 to 11 fps) stay on Finding after cf6fcff (before it, 4x showed 66). shots.mjs refuses a shot more than 2 BPM off. Demo take shows Finding throughout: video-forge virtual time, HIVE-2026",
+      "result": "pass"
+    },
+    "R6": {
+      "checked": "single screen, no detail page",
+      "result": "n/a"
+    },
+    "R7": {
+      "checked": "one primary (Record 5 s loop), Save frame and Copy link secondary, sentence case everywhere",
+      "result": "pass"
+    },
+    "R8": {
+      "checked": "nothing dated",
+      "result": "n/a"
+    },
+    "R9": {
+      "checked": "radial redraw: other modes re-shot after it, unchanged",
+      "result": "pass"
+    },
+    "R10": {
+      "checked": "changes below are one step each, the direction stands",
+      "result": "n/a"
+    },
+    "R11": {
+      "checked": "round 2 and 3: spectrogram fills the full stage width with no left seam (1440 and 1920, dark and light); constellation legible at 1920; empty-space probe exit 0, spectrogram 1920 at 4 percent",
+      "result": "pass"
+    }
+  },
+  "on_accent": {
+    "checked": "accent is ochre, not the brand teal, so the white-on-teal rule does not apply; Record reads dark on #d6982c in dark and white on deep ochre in light, both legible in the shots",
+    "result": "n/a"
+  },
+  "changes": [
+    "1. Tempo. Hold 'Finding the tempo' until the estimate is stable (same value within 2 BPM for 3 s), so the header never walks 90 to 124 on screen. Fix the Comet Tail lock (69 vs 84; not a clean octave, so probably the slow-tempo range or the onset window). Smoke: assert the settled value at a fixed time for all five built-in tracks, not a waitFor that passes the first moment it touches 124. Re-shoot so no shot shows a number that disagrees with the list.",
+    "2. R2. Tracks alphabetical: Artemis Two Step, Comet Tail Slowly, Cortina Night Slalom, Extra Time in Toronto, Mexico City Kickoff (Play button on the start card can stay Artemis). Palettes alphabetical: Amber, Chromatic, Fire, Forest, Monochrome, Neon, Ocean, Synthwave. Mode keeps its 1 to 7 key order.",
+    "3. Spectrogram fills the stage width within about 3 s of a track starting at 1920 (column width from stage width and a fixed history length), or draws its history stretched across the width from the first frame. Re-shoot at steady state.",
+    "4. Constellation holds at 1920: bigger and brighter dots, enough that the field reads as a picture, not an empty panel. Re-shoot 1440 and 1920 both themes."
+  ],
+  "shots": {
+    "total": 32,
+    "opened": 32,
+    "unopened": []
+  },
+  "round2": {
+    "opened": "32 of 32 (10 contact sheets)",
+    "gates": "design-lint clean; empty-space-probe exit 0 on 20 desktop shots (max 23 percent, fresh-1920 start card); live DOM unchanged for R1",
+    "fixed": [
+      "R2: Tracks and Palette A to Z, Mode keyed 1 to 7 (pass)",
+      "Constellation: reads as a picture at 1440 and 1920 in both themes (pass)",
+      "Spectrogram fills the width (pass, one seam below)",
+      "Deck steady while playing; 28 px gap above Keys accepted"
+    ],
+    "live_tempo": "1920 dpr 2: Kickoff 133 x3 runs, Comet 84, Cortina 100, Artemis 124, Toronto 171, all after Finding the tempo, no wrong value; track switching in shot order clean; CPU throttle 4x and 6x (11 and 8 fps): stays Finding the tempo, never a wrong number",
+    "radial": "left-right asymmetry is the rotating mirror axis (visualizers.ts:196-204), not a defect; spokes bleed past the stage edge, accepted",
+    "open": [
+      "1. proof/spectrogram-1920-dark.png (shot 23:17:56) shows 89 BPM for Mexico City Kickoff (132). The gate was meant to make this impossible. Not reproduced live (above), so the cause is unknown. Reproduce with the exact shots.mjs sequence at 1920 dpr 2 logging the readout and the interval buffer every second; fix the cause; and make shots.mjs refuse a shot whose shown BPM is off the track's known tempo by more than 2, so a proof set can never carry a wrong number again.",
+      "2. Spectrogram stretch leaves a smeared blocky strip and a dark vertical seam at the left edge (about 70 px at 1920, spectrogram-1920-dark and -light). Remove the seam, or start the stretch from a single blended column."
+    ]
+  },
+  "round3": {
+    "opened": "4 of 4 regenerated spectrogram shots (1440 and 1920, dark and light): 132 BPM, no left-edge seam, no dark line",
+    "gates": "design-lint clean; empty-space probe exit 0 (spectrogram 1920 at 4 percent)",
+    "cause_89": "accepted: beat detector ran per frame on the smoothed analyser and the 3 s gate counted wall time; builder control on round 2 audio.ts reads 106",
+    "live_tempo": "Eve rerun at 1920 dpr 2, shot order: Cortina 99 to 100, Kickoff 132 (twice), Artemis 124, Toronto 171 to 172; Finding first, never a wrong value; DOM: 0 select, only file input",
+    "throttle": "CPU 3x (13 fps) 132/133; 4x (11 fps) showed 66 BPM in one of two runs, 132 in the other; 5x and 6x stay on Finding",
+    "condition": "low frame rate guard: under the rate where kicks can be missed, keep Finding (or reject a half or double candidate); prove with three 4x throttle runs and no wrong value; the filming capture refuses a take whose BPM is more than 2 off, like shots.mjs. No further Eve round needed if both land; log lines go in the walk-ready report."
+  },
+  "changes_status": "all four round 1 changes closed (see round2, round3)"
+}

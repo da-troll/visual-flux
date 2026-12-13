@@ -41,7 +41,7 @@
   "rework_attempts": [
     {
       "night": "2026-12-12",
-      "outcome": "held",
+      "outcome": "approved",
       "take": "demo-20261213T013858.mp4"
     }
   ],
@@ -50,5 +50,19 @@
   ],
   "outside_content": false,
   "narrator": "Eve",
-  "demo_intro_s": 6.43
+  "demo_intro_s": 6.43,
+  "seed_licence": {
+    "spdx": "UNRESOLVABLE",
+    "seed": "household/visualizer",
+    "cleanroom_declared": false,
+    "checked_at": "2026-12-13T02:10:39Z"
+  },
+  "reworks": [
+    {
+      "date": "2026-12-12",
+      "commit": "3a51937",
+      "take": "demo-20261213T013858.mp4",
+      "note": "take shows Finding the tempo, not a number, until HIVE-2026 (video-forge steps media in virtual time); the live app shows tempo"
+    }
+  ]
 }
