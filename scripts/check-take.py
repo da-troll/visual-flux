@@ -15,15 +15,18 @@ from PIL import Image
 TEMPO = {'artemis': 124, 'comet': 84, 'cortina': 100, 'extra-time': 172, 'kickoff': 132}
 HERE = Path(__file__).resolve().parent
 REG = json.loads((HERE / 'take-regions.json').read_text())
-MAX_DIST = 12.0   # mean abs grey difference above this = unreadable
+MAX_DIST = 20.0   # mean abs grey difference above this = unreadable (a 1080p take upscaled reads 4 to 12)
+TITLE_MARGIN = 0.6  # a title must also beat the runner-up template clearly
 MAX_UNREADABLE = 0.1
 
 def crop(im, r):
     x, y, w, h = r
     return np.asarray(im.crop((x, y, x + w, y + h)).convert('L'), dtype=np.float32)
 
-def nearest(a, temps):
+def nearest(a, temps, margin=1.0):
     d = sorted((float(np.abs(a - t).mean()), k) for k, t in temps.items())
+    if len(d) > 1 and d[0][0] > margin * d[1][0]:
+        return d[0][1], float('inf')  # too close to call
     return d[0][1], d[0][0]
 
 def judge(track, shown):
@@ -52,7 +55,7 @@ def check(url, raws, tmp):
         for f in sorted(fd.glob('*.png')):
             im = Image.open(f)
             if im.size != (3840, 2160): im = im.resize((3840, 2160))
-            t, td = nearest(crop(im, REG['TITLE']), trk)
+            t, td = nearest(crop(im, REG['TITLE']), trk, TITLE_MARGIN)
             v, vd = nearest(crop(im, REG['READOUT']), bpm)
             ok_read = vd <= MAX_DIST and td <= MAX_DIST
             unreadable += not ok_read
