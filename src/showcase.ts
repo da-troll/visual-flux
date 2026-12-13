@@ -39,7 +39,7 @@ export const SHOWCASE: ShowcaseTrack[] = [
     id: 'cortina', title: 'Cortina Night Slalom', artist: 'Neon Pistes', genre: 'Synthwave', bpm: 100, bars: 8,
     root: 33, minor: true, chords: [0, 5, 2, 6],
     kick: 'x.......x.......', snare: '....x.......x...', hat: 'x.x.x.x.x.x.x.x.', bass: '..xx..xx..xx..xx', lead: 'x...x...x.x.x...',
-    leadNotes: [7, 6, 4, 6, 7, 9, 7, 4], bassWave: 'sawtooth', leadWave: 'square',
+    leadNotes: [7, 6, 4, 6, 7, 9, 7, 4], bassWave: 'triangle', leadWave: 'square',
     cover: ['#241a3d', '#ff9f68', '#ffe2a8'],
   },
   {

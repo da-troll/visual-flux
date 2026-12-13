@@ -34,6 +34,7 @@ export interface AudioFrame {
   bands: { sub: number; bass: number; mid: number; treble: number };
   rms: number;
   flux: number;
+  idle?: boolean; // the synthetic idle signal, not audio
 }
 
 const FFT_SIZE = 2048;             // 21.5 Hz bins at 44.1 kHz
@@ -46,7 +47,11 @@ const BASS_BIN_HI = 10;
 const BASS_ENERGY_FLOOR = 0.35;       // absolute floor, silence baseline
 const BASS_RISE_TRIG = 0.08;          // minimum jump for an onset
 const ADAPTIVE_RATIO = 0.6;           // threshold = rollingMax * 0.6
-const ADAPTIVE_WINDOW = 200;          // ~3.3 s at 60 fps
+const ADAPTIVE_WINDOW_MS = 3333;
+const FRAME_MS = 1000 / 60;           // the frame the smoothing and rise thresholds were tuned at
+const TEMPO_CONFIRM_BEATS = 4;
+// Beats kept for the estimate: the error is the frame grid at the two ends over the whole span, so a longer span reads truer.
+const BPM_HISTORY = 25;
 const REFRACTORY_MS = 250;
 
 export class AudioEngine {
@@ -75,6 +80,11 @@ export class AudioEngine {
   private prevBassEnergy = 0;
   private refractoryUntil = 0;
   private bassHistory: number[] = []; // rolling window for adaptive threshold
+  private bassHistT: number[] = []; // sample times for bassHistory, so the window is 3.3 s at any frame rate
+  private bassEnv = 0;
+  private lastSampleAt = 0;
+  private bpmAgree = 0; // consecutive estimates within 2 BPM of the anchor
+  private lastMediaT = 0; // the looping track's position, to see it wrap
   private bpmBeatTimes: number[] = [];
   private bpmEstimate = 0;
   private bpmRaw = 0;
@@ -190,6 +200,11 @@ export class AudioEngine {
     this.prevBassEnergy = 0;
     this.refractoryUntil = 0;
     this.bassHistory = [];
+    this.bassHistT = [];
+    this.bassEnv = 0;
+    this.lastSampleAt = 0;
+    this.bpmAgree = 0;
+    this.lastMediaT = 0;
     this.bpmBeatTimes = [];
     this.bpmEstimate = 0;
     this.bpmRaw = 0;
@@ -220,30 +235,46 @@ export class AudioEngine {
     // 'smoothed' reads from the displayAnalyser (v1.6-v1.8 behaviour).
     // 'raw' reads from the dedicated beatAnalyser with smoothing=0 (v1.9),
     // catching transients ~50-80ms earlier.
-    const beatSrc = this.beatPath === 'raw' && this.beatAnalyser ? this.beatFreq : this.freq;
+    // The detector must not depend on the frame rate: at 1920 dpr 2 the page ran at ~44 fps, the analyser's
+    // per-call smoothing then caught a fraction of the kicks, and a sparse estimate (89 for a 132 track) got shown.
+    // So read the unsmoothed analyser and apply our own time-based smoothing (0.8 per 60 fps frame, ~75 ms),
+    // with the rise scaled to a 60 fps step. beatPath 'raw' skips the smoothing (the v1.9 A/B path).
+    const raw = this.beatAnalyser ? this.beatFreq : this.freq;
     let bassMax = 0;
     for (let i = BASS_BIN_LO; i < BASS_BIN_HI; i++) {
-      if (beatSrc[i] > bassMax) bassMax = beatSrc[i];
+      if (raw[i] > bassMax) bassMax = raw[i];
     }
-    const bassEnergy = bassMax / 255;
-    const bassRise = bassEnergy - this.prevBassEnergy;
+    const dt = this.lastSampleAt ? Math.min(250, Math.max(1, now - this.lastSampleAt)) : FRAME_MS;
+    this.lastSampleAt = now;
+    const x = bassMax / 255;
+    const smoothed = this.beatAnalyser && this.beatPath !== 'raw';
+    this.bassEnv = smoothed ? this.bassEnv + (1 - Math.pow(DISPLAY_SMOOTHING, dt / FRAME_MS)) * (x - this.bassEnv) : x;
+    const bassEnergy = this.bassEnv;
+    const bassRise = (bassEnergy - this.prevBassEnergy) * (smoothed ? FRAME_MS / dt : 1);
     this.prevBassEnergy = bassEnergy;
 
-    // Adaptive threshold: rolling max × ratio, with absolute floor so silence doesn't trigger.
+    // Adaptive threshold: rolling max over the last 3.3 s x ratio, with an absolute floor so silence doesn't trigger.
     this.bassHistory.push(bassEnergy);
-    if (this.bassHistory.length > ADAPTIVE_WINDOW) this.bassHistory.shift();
+    this.bassHistT.push(now);
+    while (this.bassHistT.length && now - this.bassHistT[0] > ADAPTIVE_WINDOW_MS) { this.bassHistT.shift(); this.bassHistory.shift(); }
     let rollingMax = 0;
     for (let i = 0; i < this.bassHistory.length; i++) {
       if (this.bassHistory[i] > rollingMax) rollingMax = this.bassHistory[i];
     }
     const energyThreshold = Math.max(BASS_ENERGY_FLOOR, rollingMax * ADAPTIVE_RATIO);
 
+    // The loop seam is not music: the restart gap reads as a stray interval (65 BPM under load), so start the
+    // beat history again when the track wraps. The shown tempo stays until a new one is confirmed.
+    const mediaT = this.audioEl ? this.audioEl.currentTime : 0;
+    if (mediaT < this.lastMediaT - 1) this.bpmBeatTimes = [];
+    this.lastMediaT = mediaT;
+
     let beat = false;
     if (this.playing && bassEnergy > energyThreshold && bassRise > BASS_RISE_TRIG && now > this.refractoryUntil) {
       beat = true;
       this.refractoryUntil = now + REFRACTORY_MS;
       this.bpmBeatTimes.push(now);
-      if (this.bpmBeatTimes.length > 13) this.bpmBeatTimes.shift();
+      if (this.bpmBeatTimes.length > BPM_HISTORY) this.bpmBeatTimes.shift();
       if (this.bpmBeatTimes.length >= 5) {
         // Fold every interval into 60..200 BPM before the median, so half-time kicks agree with full-time ones.
         const beats: number[] = [];
@@ -253,14 +284,27 @@ export class AudioEngine {
           while (bpm > 200) bpm /= 2;
           beats.push(bpm);
         }
-        beats.sort((x, y) => x - y);
-        const est = beats[Math.floor(beats.length / 2)];
-        if (Math.abs(est - this.bpmAnchor) > 2) { this.bpmAnchor = est; this.bpmAnchorSince = now; }
+        beats.sort((a, b) => a - b);
+        // The median picks the beat period; the estimate is then total time over total periods, each interval
+        // counted as its whole number of periods. Averaging cancels the frame-grid quantisation a single
+        // interval carries (at 44 fps a median alone read 129 for a 132 track).
+        const period = 60000 / beats[Math.floor(beats.length / 2)];
+        let sumIv = 0, sumN = 0;
+        for (let i = 1; i < this.bpmBeatTimes.length; i++) {
+          const iv = this.bpmBeatTimes[i] - this.bpmBeatTimes[i - 1];
+          const n = Math.round(iv / period);
+          if (n >= 1 && Math.abs(iv / period - n) < 0.2) { sumIv += iv; sumN += n; }
+        }
+        const est = sumN ? (60000 * sumN) / sumIv : 60000 / period;
+        if (Math.abs(est - this.bpmAnchor) > 2) { this.bpmAnchor = est; this.bpmAnchorSince = now; this.bpmAgree = 0; }
+        else this.bpmAgree++;
         this.bpmRaw = est;
       }
     }
-    // Report a tempo only once it has held within 2 BPM for 3 s; a new candidate replaces it only after the same 3 s.
-    if (this.bpmRaw && now - this.bpmAnchorSince >= 3000) this.bpmEstimate = this.bpmRaw; // else keep the last confirmed value
+    // Show a tempo only when it is backed by beats, not by time alone: it must have held within 2 BPM for 3 s
+    // AND for 4 consecutive detected beats. Sparse detection (no new beats) can no longer confirm a guess.
+    // A confirmed value is kept until a new candidate passes the same test.
+    if (this.bpmRaw && now - this.bpmAnchorSince >= 3000 && this.bpmAgree >= TEMPO_CONFIRM_BEATS) this.bpmEstimate = this.bpmRaw;
 
     // --- Spectral centroid ---
     let weighted = 0, total = 0;

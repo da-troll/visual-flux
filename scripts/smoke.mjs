@@ -31,7 +31,7 @@ const TEMPO = [['comet', 84], ['cortina', 100], ['artemis', 124], ['kickoff', 13
 for (const [id, want] of TEMPO) {
   await p.click(`[data-track=${id}]`);
   const seen = [];
-  for (let s = 0; s < 12; s++) { await p.waitForTimeout(1000); seen.push(parseInt(await p.textContent('.bpm'), 10) || 0); }
+  for (let s = 0; s < 15; s++) { await p.waitForTimeout(1000); seen.push(parseInt(await p.textContent('.bpm'), 10) || 0); }
   const wrong = seen.filter(v => v && Math.abs(v - want) > 2);
   const settled = seen.slice(-3).every(v => Math.abs(v - want) <= 2);
   ok(!wrong.length && settled, `tempo ${id} (${want}): ${seen.map(v => v || '-').join(' ')}`);
@@ -96,6 +96,51 @@ await p.waitForTimeout(800);
 ok((await p.textContent('.top-now')).includes('Listening to the room'), 'mic is labelled');
 ok(await p.getByRole('slider', { name: 'Mic sensitivity' }).isVisible(), 'mic sensitivity appears');
 
+// The exact proof-shot sequence at 1920 dpr 2, where the spectrogram ran the page at ~44 fps and the old
+// frame-rate-bound detector showed 89 for Kickoff (132). It must settle on 132 with no wrong number on the way.
+{
+  const c2 = await b.newContext({ viewport: { width: 1920, height: 1080 }, deviceScaleFactor: 2, colorScheme: 'dark' });
+  const q = await c2.newPage();
+  await q.goto(url); await q.waitForTimeout(500);
+  await q.getByRole('button', { name: /Mexico City Kickoff/ }).click(); await q.keyboard.press('3'); await q.getByRole('button', { name: 'Fire', exact: true }).click();
+  const seen = [];
+  for (let s = 0; s < 13; s++) { await q.waitForTimeout(1000); seen.push(parseInt(await q.textContent('.bpm'), 10) || 0); }
+  const fps = await q.evaluate(() => new Promise((r) => { let n = 0; const t0 = performance.now(); const f = () => (performance.now() - t0 < 1000 ? (n++, requestAnimationFrame(f)) : r(n)); requestAnimationFrame(f); }));
+  ok(!seen.some((v) => v && Math.abs(v - 132) > 2) && seen.slice(-3).every((v) => Math.abs(v - 132) <= 2), `tempo at 1920 dpr 2 in the spectrogram (${fps} fps): ${seen.map((v) => v || '-').join(' ')}`);
+  await c2.close();
+}
+// The spectrogram's left edge at 1920 dpr 2, mid-fill and filled: no dark seam (a column far darker than the stage)
+// and no flat block (the left edge far smoother, column to column, than the middle). Both were in round 2's shot,
+// whose worst read 0.12 here. Ordinary music reads 0.6 to 1.0, so these thresholds catch only the gross cases;
+// a thin line is the next check's job.
+{
+  const c3 = await b.newContext({ viewport: { width: 1920, height: 1080 }, deviceScaleFactor: 2, colorScheme: 'dark' });
+  const q = await c3.newPage();
+  await q.goto(url); await q.waitForTimeout(500);
+  // the shot order: radial on Cortina first, then the switch to Kickoff in the spectrogram
+  await q.getByRole('button', { name: /Cortina Night Slalom/ }).click(); await q.keyboard.press('4'); await q.getByRole('button', { name: 'Synthwave', exact: true }).click(); await q.waitForTimeout(13000);
+  await q.getByRole('button', { name: /Mexico City Kickoff/ }).click(); await q.keyboard.press('3'); await q.getByRole('button', { name: 'Fire', exact: true }).click();
+  for (const at of [4, 13]) {
+    await q.waitForTimeout(at === 4 ? 4000 : 9000);
+    const m = await q.evaluate(() => {
+      const cv = document.querySelector('.stage canvas') || document.querySelector('canvas');
+      const { width: W, height: H } = cv; const d = cv.getContext('2d').getImageData(0, 0, W, H).data;
+      const col = []; for (let x = 0; x < W; x += 2) { let s = 0; for (let y = 0; y < H; y += 8) { const o = (y * W + x) * 4; s += d[o] + d[o + 1] + d[o + 2]; } col.push(s / (H / 8)); }
+      const med = [...col].sort((a, b) => a - b)[col.length >> 1];
+      const n = 150; // 150 sampled columns = 300 device px = 150 css px
+      const varOf = (a) => { let t = 0; for (let i = 1; i < a.length; i++) t += Math.abs(a[i] - a[i - 1]); return t / (a.length - 1); };
+      const left = col.slice(2, n), mid = col.slice((col.length >> 1) - n / 2, (col.length >> 1) + n / 2);
+      // and across the whole width, any single column under 80% of its neighbours 3 px either side: a 1 px line
+      // where two mirrored copies met (round 3, before the fix) passed the left-edge numbers above.
+      const all = []; for (let x = 0; x < W; x++) { let s = 0; for (let y = 0; y < H; y += 8) { const o = (y * W + x) * 4; s += d[o] + d[o + 1] + d[o + 2]; } all.push(s); }
+      const lines = []; for (let x = 3; x < W - 3; x++) if (all[x] < ((all[x - 3] + all[x + 3]) / 2) * 0.8) lines.push(x);
+      return { darkest: Math.min(...left) / med, smooth: varOf(left) / varOf(mid), lines };
+    });
+    ok(m.darkest > 0.5 && m.smooth > 0.3, `spectrogram left edge at ${at} s: darkest column ${m.darkest.toFixed(2)} of median, texture ${m.smooth.toFixed(2)} of the middle`);
+    ok(!m.lines.length, `spectrogram has no dark line across the width at ${at} s${m.lines.length ? ': device x ' + m.lines.join(',') : ''}`);
+  }
+  await c3.close();
+}
 ok(external.length === 0, `no external requests (${external.join(', ')})`);
 ok(errs.length === 0, `no console errors ${errs.join(' | ')}`);
 await b.close();

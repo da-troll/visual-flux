@@ -5,7 +5,16 @@ const [url, out] = process.argv.slice(2);
 const only = new Set(process.argv.slice(4));
 const b = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required', '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'] });
 const errs = [];
-const shot = async (p, name) => { await p.waitForTimeout(150); await p.screenshot({ path: `${out}/${name}.png` }); console.log('shot', name); };
+// Known tempo of each built-in track: a shot that shows a number more than 2 BPM off is refused, so no proof set carries a wrong tempo.
+const TEMPO = { artemis: 124, comet: 84, cortina: 100, 'extra-time': 172, kickoff: 132 };
+const shot = async (p, name) => {
+  await p.waitForTimeout(150);
+  const id = await p.getAttribute('[data-track][aria-pressed=true]', 'data-track', { timeout: 500 }).catch(() => null);
+  const shown = parseInt((await p.textContent('.bpm .num', { timeout: 500 }).catch(() => '')) || '', 10);
+  if (id && TEMPO[id] && shown && Math.abs(shown - TEMPO[id]) > 2) throw new Error(`REFUSED ${name}: shows ${shown} BPM, ${id} is ${TEMPO[id]}`);
+  await p.screenshot({ path: `${out}/${name}.png` });
+  console.log('shot', name, id ? `${id} ${shown || 'finding'}` : '');
+};
 const scenes = {
   fresh: async (p, tag) => { await shot(p, `fresh-${tag}`); },
   bars: async (p, tag) => { await p.getByRole('button', { name: /Artemis Two Step/ }).first().click(); await p.waitForTimeout(13000); await shot(p, `bars-${tag}`); },

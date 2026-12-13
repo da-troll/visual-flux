@@ -16,7 +16,7 @@ export interface RenderContext {
 }
 
 export interface ScratchState {
-  spectrogram?: { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D; x: number; w: number; h: number };
+  spectrogram?: { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D; x: number; w: number; h: number; palette: string; last: number; carry: number; since: number; quietAt: number };
   constellation?: { stars: { angle: number; r: number; bin: number }[]; bursts: { x: number; y: number; vx: number; vy: number; life: number }[] };
   particles?: { items: { x: number; y: number; vx: number; vy: number; life: number; hue: number; size: number }[] };
   radial?: { rotation: number };
@@ -24,6 +24,15 @@ export interface ScratchState {
 }
 
 const TWO_PI = Math.PI * 2;
+const SPECTRO_SILENCE = 0.002; // rms below this is pre-roll or a pause
+const SPECTRO_FILL_S = 10;
+const SPECTRO_WARMUP_MS = 600;
+
+function hslToRgb(hDeg: number, sat: number, l: number): [number, number, number] {
+  const a = sat * Math.min(l, 1 - l);
+  const f = (n: number) => { const k = (n + hDeg / 30) % 12; return Math.round(255 * (l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)))); };
+  return [f(0), f(8), f(4)];
+}
 
 function bandMultiplier(hz: number, bs: RenderContext['bandScale']): number {
   if (hz < 60) return bs.sub;
@@ -137,55 +146,77 @@ export function drawWave(rc: RenderContext) {
 }
 
 export function drawSpectrogram(rc: RenderContext) {
-  const { ctx, w, h, palette, frame, scratch } = rc;
-  if (!scratch.spectrogram || scratch.spectrogram.w !== w || scratch.spectrogram.h !== h) {
+  const { ctx, w, h, palette, frame, scratch, now } = rc;
+  // A new history on resize or palette change, so no column in another palette's colours survives at the left edge.
+  if (!scratch.spectrogram || scratch.spectrogram.w !== w || scratch.spectrogram.h !== h || scratch.spectrogram.palette !== palette.id) {
     const c = document.createElement('canvas');
     c.width = w; c.height = h;
     const cctx = c.getContext('2d')!;
     cctx.fillStyle = rgb(palette.bg, 1);
     cctx.fillRect(0, 0, w, h);
-    scratch.spectrogram = { canvas: c, ctx: cctx, x: 0, w, h };
+    scratch.spectrogram = { canvas: c, ctx: cctx, x: 0, w, h, palette: palette.id, last: now, carry: 0, since: 0, quietAt: 0 };
   }
   const sp = scratch.spectrogram;
-  // Scroll existing pixels left by 1
-  const dx = Math.max(1, Math.round(w / 600));
-  sp.ctx.drawImage(sp.canvas, -dx, 0);
-  const colX = w - dx;
-  sp.ctx.fillStyle = rgb(palette.bg, 1);
-  sp.ctx.fillRect(colX, 0, dx, h);
-  const bins = frame.freq;
-  // Display log-frequency, low freq at bottom
-  const nyquist = frame.sampleRate / 2;
-  for (let y = 0; y < h; y++) {
-    const t = 1 - y / h; // 0 at bottom → 1 at top
-    const hz = 20 * Math.pow(nyquist / 20, t);
-    const bin = Math.min(bins.length - 1, Math.floor((hz / nyquist) * bins.length));
-    const amp = bins[bin] / 255;
-    if (amp < 0.04) continue;
-    const lightness = Math.min(70, 8 + amp * 75);
-    if (palette.chromatic) {
-      sp.ctx.fillStyle = `hsl(${hueFromHz(hz)}, 95%, ${lightness}%)`;
-    } else {
-      const hue = palette.primary[0] === 240 ? 0 : Math.atan2(palette.secondary[1] - palette.primary[1], palette.secondary[0] - palette.primary[0]) * 180 / Math.PI;
-      // Just use a fixed hue derived from accent for non-chromatic palettes
-      const r = palette.primary[0] * amp + palette.bg[0] * (1 - amp);
-      const g = palette.primary[1] * amp + palette.bg[1] * (1 - amp);
-      const b = palette.primary[2] * amp + palette.bg[2] * (1 - amp);
-      // Mix with secondary at high amp
-      if (amp > 0.6) {
-        const k = (amp - 0.6) / 0.4;
-        sp.ctx.fillStyle = `rgb(${(r + (palette.secondary[0] - r) * k) | 0}, ${(g + (palette.secondary[1] - g) * k) | 0}, ${(b + (palette.secondary[2] - b) * k) | 0})`;
-      } else {
-        sp.ctx.fillStyle = `rgb(${r | 0}, ${g | 0}, ${b | 0})`;
+  // Scroll by time, not by frame: the history spans the stage after SPECTRO_FILL_S at any frame rate. Per-frame
+  // scrolling took 15 s+ at 40 fps, and until then the first instants of the track were stretched into a smeared block.
+  sp.carry += (w / SPECTRO_FILL_S) * Math.min(0.25, Math.max(0, (now - sp.last) / 1000));
+  sp.last = now;
+  // One column per frame holds one spectrum, so a long frame (the thread is busy as a track starts) must not paint a
+  // wide flat block: cap a column at a 33 ms frame's worth and drop the rest of the time.
+  const dx = Math.min(Math.floor(sp.carry), Math.ceil(w / SPECTRO_FILL_S / 30));
+  // Only real audio adds columns. The idle signal plays on the stage while a track is synthesised (~2 s); recording
+  // it put a flat smeared block into the history. The smoothed analyser then takes ~0.5 s to rise from silence, which
+  // drew a dark wedge (the seam), so the first SPECTRO_WARMUP_MS of sound are skipped too.
+  // A dip under 250 ms (a busy thread starves the analyser for a moment) only pauses the scroll; re-arming the
+  // warm-up on every dip stalled the history for 600 ms at a time, so it was still mirror-filling at 13 s.
+  const loud = !frame.idle && frame.rms > SPECTRO_SILENCE;
+  if (loud) { sp.quietAt = 0; if (!sp.since) sp.since = now; }
+  else { if (!sp.quietAt) sp.quietAt = now; if (now - sp.quietAt > 250) sp.since = 0; }
+  const sounding = loud && sp.since > 0 && now - sp.since >= SPECTRO_WARMUP_MS;
+  if (!sounding) sp.carry = 0;
+  if (sounding && dx >= 1) {
+    sp.carry = Math.min(1, sp.carry - dx); // keep the fraction, drop time a capped column could not hold
+    const col = sp.ctx.createImageData(dx, h);
+    sp.ctx.drawImage(sp.canvas, -dx, 0);
+    const bins = frame.freq;
+    const nyquist = frame.sampleRate / 2;
+    const px = col.data;
+    for (let y = 0; y < h; y++) {
+      const t = 1 - y / h; // 0 at bottom, 1 at top: log frequency, low at the bottom
+      const hz = 20 * Math.pow(nyquist / 20, t);
+      const amp = bins[Math.min(bins.length - 1, Math.floor((hz / nyquist) * bins.length))] / 255;
+      let c: [number, number, number];
+      if (amp < 0.04) c = palette.bg;
+      else if (palette.chromatic) c = hslToRgb(hueFromHz(hz), 0.95, Math.min(70, 8 + amp * 75) / 100);
+      else {
+        c = lerpRGB(palette.bg, palette.primary, amp);
+        if (amp > 0.6) c = lerpRGB(c, palette.secondary, (amp - 0.6) / 0.4); // mix with secondary at high amp
       }
-      void hue;
+      for (let k = 0; k < dx; k++) {
+        const o = (y * dx + k) * 4;
+        px[o] = c[0]; px[o + 1] = c[1]; px[o + 2] = c[2]; px[o + 3] = 255;
+      }
     }
-    sp.ctx.fillRect(colX, y, dx, 1);
+    sp.ctx.putImageData(col, w - dx, 0);
+    sp.x = Math.min(w, sp.x + dx);
   }
-  // Until the history spans the stage, stretch what there is across the full width (R11: no black left side while it fills).
-  sp.x = Math.min(w, sp.x + dx);
-  if (sp.x < w) ctx.drawImage(sp.canvas, w - sp.x, 0, sp.x, h, 0, 0, w, h);
-  else ctx.drawImage(sp.canvas, 0, 0);
+  if (sp.x === 0) { ctx.fillStyle = rgb(palette.bg, 1); ctx.fillRect(0, 0, w, h); return; }
+  if (sp.x >= w) { ctx.drawImage(sp.canvas, 0, 0); return; }
+  // Until the history spans the stage, fill the left with mirrored copies of it (R11: no black left side while it fills).
+  // Each boundary is a reflection, so there is no seam, and nothing is stretched into a smear. Only the first
+  // instants, while the history is under 1/16 of the width, are stretched, to keep the copy count small.
+  if (sp.x < w / 16) { ctx.drawImage(sp.canvas, w - sp.x, 0, sp.x, h, 0, 0, w, h); return; }
+  // The two oldest columns stay out of the copies: the first column after the warm-up is a shade dark, and
+  // two copies meet oldest to oldest, so it read as a thin line at every join.
+  const tw = sp.x - 2;
+  for (let k = 0, right = w; right > 0; k++, right -= tw) {
+    if (k % 2 === 0) ctx.drawImage(sp.canvas, w - tw, 0, tw, h, right - tw, 0, tw, h);
+    else {
+      ctx.save(); ctx.translate(right, 0); ctx.scale(-1, 1);
+      ctx.drawImage(sp.canvas, w - tw, 0, tw, h, 0, 0, tw, h);
+      ctx.restore();
+    }
+  }
 }
 
 export function drawRadial(rc: RenderContext) {
@@ -387,6 +418,7 @@ export const MODE_LIST: { id: ModeId; label: string }[] = [
 
 // A quiet made-up signal for the empty stage, so the chosen mode is visible before any sound plays.
 const idleFrame: AudioFrame = {
+  idle: true,
   freq: new Uint8Array(1024), time: new Uint8Array(2048), timeFloat: new Float32Array(2048),
   sampleRate: 44100, fftSize: 2048, beat: false, bpm: 0, centroidHz: 900,
   bands: { sub: 0.3, bass: 0.4, mid: 0.3, treble: 0.2 }, rms: 0.1, flux: 0,

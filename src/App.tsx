@@ -24,6 +24,7 @@ function App() {
   const engineRef = useRef<AudioEngine | null>(null);
   if (!engineRef.current) engineRef.current = new AudioEngine();
   const engine = engineRef.current;
+  if (import.meta.env.DEV) (window as unknown as { __engine: AudioEngine }).__engine = engine; // dev-only probe hook for the tempo log
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
@@ -91,8 +92,9 @@ function App() {
     const el = stageRef.current;
     if (!el) return;
     const fit = () => {
+      // No scratch reset here: the observer also fires with an unchanged size (the BPM readout appearing did),
+      // which wiped the spectrogram history mid-track. The render loop resets it when the canvas size really changes.
       setStageDims({ w: Math.max(120, Math.floor(el.clientWidth)), h: Math.max(120, Math.floor(el.clientHeight)) });
-      scratchRef.current = {};
     };
     fit();
     const ro = new ResizeObserver(fit);
