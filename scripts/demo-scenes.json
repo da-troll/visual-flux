@@ -2,7 +2,7 @@
   "version": 2,
   "hand_authored": true,
   "estimated_duration_s": 58,
-  "notes": "Rework 2026-12-12: direction A. Built-in tracks only, no file or mic. Start, radial, palette blend, three tracks, spectrogram, constellation, the 9:16 crop guide, particles. Ends on two expendable hovers.",
+  "notes": "Rework 2026-12-12: direction A. Built-in tracks only, no file or mic. Start, radial, palette blend, three tracks, spectrogram, constellation, the 9:16 crop guide, particles. Ends on two expendable hovers. Narration names no tempo readout: the virtual-time recorder cannot show one until HIVE-2026.",
   "scenes": [
     {
       "name": "land",
@@ -17,7 +17,7 @@
       "action": "click",
       "selector": "[data-act=start]",
       "ms_after": 6000,
-      "say": "Five tracks are built in, made on the spot. This is house at a hundred and twenty four, and the tempo comes from the kick."
+      "say": "Five tracks are built in, made on the spot. This one is house, and every bar of the picture answers the bass."
     },
     {
       "name": "radial",
@@ -38,7 +38,7 @@
       "action": "click",
       "selector": "[data-track=cortina]",
       "ms_after": 5000,
-      "say": "Now a synthwave track at a hundred beats per minute."
+      "say": "Now a synthwave track, slower and wider."
     },
     {
       "name": "spectrogram",
@@ -59,7 +59,7 @@
       "action": "click",
       "selector": "[data-track=extra-time]",
       "ms_after": 4500,
-      "say": "Then drum and bass at a hundred and seventy two, and the tempo follows the new kick."
+      "say": "Then drum and bass, fast and busy, and the spectrogram keeps pace with every hit."
     },
     {
       "name": "constellation",
