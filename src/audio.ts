@@ -52,6 +52,9 @@ const FRAME_MS = 1000 / 60;           // the frame the smoothing and rise thresh
 const TEMPO_CONFIRM_BEATS = 4;
 // Beats kept for the estimate: the error is the frame grid at the two ends over the whole span, so a longer span reads truer.
 const BPM_HISTORY = 25;
+// Below ~15 fps a frame spans most of a kick's rise, kicks get missed and a sparse tempo (87, 92 for a 132 track at
+// CPU throttle 4x, 10 fps) looked settled. Slower than this the tempo stays on Finding.
+const SLOW_FRAME_MS = 66;
 const REFRACTORY_MS = 250;
 
 export class AudioEngine {
@@ -83,6 +86,7 @@ export class AudioEngine {
   private bassHistT: number[] = []; // sample times for bassHistory, so the window is 3.3 s at any frame rate
   private bassEnv = 0;
   private lastSampleAt = 0;
+  private frameMs = FRAME_MS; // running average of the time between samples
   private bpmAgree = 0; // consecutive estimates within 2 BPM of the anchor
   private lastMediaT = 0; // the looping track's position, to see it wrap
   private bpmBeatTimes: number[] = [];
@@ -204,6 +208,7 @@ export class AudioEngine {
     this.bassEnv = 0;
     this.lastSampleAt = 0;
     this.bpmAgree = 0;
+    this.frameMs = FRAME_MS;
     this.lastMediaT = 0;
     this.bpmBeatTimes = [];
     this.bpmEstimate = 0;
@@ -246,6 +251,7 @@ export class AudioEngine {
     }
     const dt = this.lastSampleAt ? Math.min(250, Math.max(1, now - this.lastSampleAt)) : FRAME_MS;
     this.lastSampleAt = now;
+    this.frameMs += 0.1 * (dt - this.frameMs);
     const x = bassMax / 255;
     const smoothed = this.beatAnalyser && this.beatPath !== 'raw';
     this.bassEnv = smoothed ? this.bassEnv + (1 - Math.pow(DISPLAY_SMOOTHING, dt / FRAME_MS)) * (x - this.bassEnv) : x;
@@ -267,6 +273,8 @@ export class AudioEngine {
     // beat history again when the track wraps. The shown tempo stays until a new one is confirmed.
     const mediaT = this.audioEl ? this.audioEl.currentTime : 0;
     if (mediaT < this.lastMediaT - 1) this.bpmBeatTimes = [];
+    // Too few frames to see every kick: drop what was gathered and start again once the page is fast enough.
+    if (this.frameMs > SLOW_FRAME_MS) { this.bpmBeatTimes = []; this.bpmAnchor = 0; this.bpmAgree = 0; }
     this.lastMediaT = mediaT;
 
     let beat = false;

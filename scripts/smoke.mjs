@@ -109,6 +109,20 @@ ok(await p.getByRole('slider', { name: 'Mic sensitivity' }).isVisible(), 'mic se
   ok(!seen.some((v) => v && Math.abs(v - 132) > 2) && seen.slice(-3).every((v) => Math.abs(v - 132) <= 2), `tempo at 1920 dpr 2 in the spectrogram (${fps} fps): ${seen.map((v) => v || '-').join(' ')}`);
   await c2.close();
 }
+// The same sequence on a slow page (CPU throttle 4x, ~10 fps): frames too far apart to see every kick read 87 and
+// 92 for Kickoff (132) and Eve saw 66. Below ~15 fps the tempo must stay on Finding, never show a wrong number.
+{
+  const c4 = await b.newContext({ viewport: { width: 1920, height: 1080 }, deviceScaleFactor: 2, colorScheme: 'dark' });
+  const q = await c4.newPage();
+  await (await c4.newCDPSession(q)).send('Emulation.setCPUThrottlingRate', { rate: 4 });
+  await q.goto(url); await q.waitForTimeout(500);
+  await q.getByRole('button', { name: /Mexico City Kickoff/ }).click(); await q.keyboard.press('3'); await q.getByRole('button', { name: 'Fire', exact: true }).click();
+  const seen = [];
+  for (let s = 0; s < 15; s++) { await q.waitForTimeout(1000); seen.push(parseInt(await q.textContent('.bpm'), 10) || 0); }
+  ok(!seen.some((v) => v && Math.abs(v - 132) > 2), `tempo at CPU throttle 4x shows nothing wrong: ${seen.map((v) => v || '-').join(' ')}`);
+  await c4.close();
+}
+
 // The spectrogram's left edge at 1920 dpr 2, mid-fill and filled: no dark seam (a column far darker than the stage)
 // and no flat block (the left edge far smoother, column to column, than the middle). Both were in round 2's shot,
 // whose worst read 0.12 here. Ordinary music reads 0.6 to 1.0, so these thresholds catch only the gross cases;

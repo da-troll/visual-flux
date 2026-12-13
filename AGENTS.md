@@ -17,7 +17,8 @@ A static, browser-only music visualizer. Play a built-in track, your own audio f
 | `src/palettes.ts` | Eight palettes and the 500 ms blend |
 | `src/permalink.ts` | Mode, palette, format and tuning in the URL hash |
 | `src/Fader.tsx` | The app's own slider (role=slider, pointer capture, arrows, PageUp/Down, Home/End). Never a native range input |
-| `scripts/smoke.mjs` | Functional smoke, 21 checks |
+| `scripts/smoke.mjs` | Functional smoke, incl. tempo per track, at 1920 dpr 2 and at CPU throttle 4x |
+| `scripts/check-take.py` | Refuses a demo take whose tempo readout is more than 2 BPM off (templates from `take-templates.mjs`, regions in `take-regions.json`) |
 | `scripts/shots.mjs` | Proof screenshots at 1440, 1920 and 390, dark and light |
 | `scripts/demo-scenes.json` | Hand-authored demo plan; built-in tracks only, ends on two hovers |
 | `design/d1/` | Rework 2026-12-12 directions A, B, C; A ("Deck") picked |
@@ -32,6 +33,8 @@ A static, browser-only music visualizer. Play a built-in track, your own audio f
 
 - The built-in tracks are made in the browser on purpose: nothing downloaded, nothing licensed, nothing from the household. Track and artist names are invented. Keep it that way for the public demo.
 - Tempo detection needs regular kicks on the beat and bass OFF the kick steps; a new showcase pattern that breaks either makes the BPM wander. The smoke test waits for 124 plus or minus 5.
+- Below about 15 fps (frame average over 66 ms) the tempo stays on Finding: kicks get missed and a wrong tempo looked settled (87 for 132 at throttle 4x). Do not lower the gate without the throttle smoke block passing.
+- Run `python3 scripts/check-take.py <url> edit/_raw_debug/raw_*.webm` on every new take before it replaces demo.mp4; the recorder films under load.
 - `playShowcase` stops the engine and clears the BPM before rendering a new track, or the old tempo leaks into the new one.
 - No glow (`shadowBlur`), no em dashes or CJK in shipped text, no emoji, Phosphor icons only, no title tooltips (design skill and finalize lint).
 - Old share links used the palette id `trollspace`; `OLD_PALETTE_IDS` maps it to `amber`. Do not remove the alias.
