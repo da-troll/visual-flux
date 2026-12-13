@@ -59,7 +59,7 @@
       "action": "click",
       "selector": "[data-track=extra-time]",
       "ms_after": 4500,
-      "say": "Drum and bass at a hundred and seventy two."
+      "say": "Then drum and bass at a hundred and seventy two, and the tempo follows the new kick."
     },
     {
       "name": "constellation",
