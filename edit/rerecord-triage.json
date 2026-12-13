@@ -1,0 +1,6 @@
+{
+  "path": "a",
+  "decided_by": "rework-queue",
+  "reason": "HIVE-1936 rework",
+  "design_commit": "cf6fcff0a4b4ac18a657d266d7af9f878a375bd9"
+}

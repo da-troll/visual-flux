@@ -31,21 +31,24 @@
   "quality_bounds": {
     "stuck_frame_threshold": 1.0
   },
-  "demo_video_url": "https://clawdash.storage.trollefsen.com/mvp/2026-05-19-visualizer/demo-20261005T180642-nocap.mp4",
-  "demo_audio_url": "https://clawdash.storage.trollefsen.com/mvp/2026-05-19-visualizer/voiceover-20260619T204240.wav",
-  "demo_script_url": "https://clawdash.storage.trollefsen.com/mvp/2026-05-19-visualizer/script-20260619T204240.md",
-  "demo_srt_url": "https://clawdash.storage.trollefsen.com/mvp/2026-05-19-visualizer/demo-20260619T204240.srt",
-  "demo_transcript_url": "https://clawdash.storage.trollefsen.com/mvp/2026-05-19-visualizer/transcript-20260619T204240.json",
+  "demo_video_url": "https://clawdash.storage.trollefsen.com/mvp/2026-05-19-visualizer/demo-20261213T013858.mp4",
+  "demo_audio_url": "https://clawdash.storage.trollefsen.com/mvp/2026-05-19-visualizer/voiceover-20261213T013858.wav",
+  "demo_script_url": "https://clawdash.storage.trollefsen.com/mvp/2026-05-19-visualizer/script-20261213T013858.md",
+  "demo_srt_url": "https://clawdash.storage.trollefsen.com/mvp/2026-05-19-visualizer/demo-20261213T013858.srt",
+  "demo_transcript_url": "https://clawdash.storage.trollefsen.com/mvp/2026-05-19-visualizer/transcript-20261213T013858.json",
   "demo_audio_source": "original TTS voiceover (WAV)",
   "demo_captions_burned": false,
   "rework_attempts": [
     {
       "night": "2026-12-12",
-      "outcome": "dispatched"
+      "outcome": "held",
+      "take": "demo-20261213T013858.mp4"
     }
   ],
   "nav_routes": [
     "/"
   ],
-  "outside_content": false
+  "outside_content": false,
+  "narrator": "Eve",
+  "demo_intro_s": 6.43
 }
