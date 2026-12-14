@@ -64,5 +64,7 @@
       "take": "demo-20261213T013858.mp4",
       "note": "take shows Finding the tempo, not a number, until HIVE-2026 (video-forge steps media in virtual time); the live app shows tempo"
     }
-  ]
+  ],
+  "youtube_video_id": "-fRZOJi2uZI",
+  "youtube_privacy": "public"
 }
